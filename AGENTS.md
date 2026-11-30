@@ -51,8 +51,11 @@ this repository; do not modify user-scope Agent instructions.
 
 ## Repository Workflow
 
-- After fetching, use the remote default branch for mainline work. For work
-  based on a pending PR, verify its head and base and use a dedicated worktree.
+- Fetch and start development work from `origin/develop`. Open change PRs
+  against `develop`. Promote changes to `main` through a PR from this
+  repository's `develop` branch.
+- For work based on a pending PR, verify its head and base and use a
+  dedicated worktree.
 - Use the binary built from that checkout for source verification. The
   installed `braid` can be from a different release.
 - The clean Rust runtime replaces the obsolete Python prototype; do not carry
