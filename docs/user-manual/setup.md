@@ -167,8 +167,9 @@ The tunnel receives GitHub webhooks and routes them to Braid's local ingress.
 Braid activates through a **trusted `@braid` mention**: a visible `@braid` in
 an issue comment from a repository MAINTAIN/ADMIN actor wakes the Issue Agent
 without waiting for the Quiet Window. Braid acknowledges the mention with an `eyes`
-reaction. See the [scheduling contract](../10-prd/scheduling.md) for provider
-acceptance and terminal reactions.
+reaction. A rocket indicates provider acceptance. A thumbs-up marks a normal
+turn end, and a confused reaction marks an unexpected end. Review the actual
+result before accepting the work.
 
 Native Issue assignment is a GitHub-side *Agent App* provisioning (the same
 capability that makes Copilot assignable), not a permission an ordinary

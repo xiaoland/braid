@@ -23,7 +23,9 @@ pub async fn telemetry_probe(arguments: TelemetryProbe) -> Result<()> {
                 signal.signal, signal.endpoint, signal.successful_batches, signal.failed_batches
             );
         }
-        println!("Verify logs/traces/metrics in the backend; see docs/40-deployment/README.md.");
+        println!(
+            "Verify logs, traces and metrics in the backend. See docs/user-manual/operations.md."
+        );
     }
     Ok(())
 }

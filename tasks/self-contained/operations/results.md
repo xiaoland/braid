@@ -44,8 +44,7 @@ network error；没有用此现场宣称 telemetry 或模型全链路验收。�
 
 独立 Braid 增加 Console 的 OTLP 接收/证据数据库/查询/可视化与直接控制接口，
 未迁入 Factory 的实验或赛事生命周期。所有新现场在 WorkSSD；没有模型、外部
-GitHub、测试或额外自检运行。当前产品和操作合同见 docs/user-manual/console.md、
-docs/20-product-tdd/README.md 与 docs/40-deployment/README.md。
+GitHub、测试或额外自检运行。操作见 [Console 指南](../../../docs/user-manual/console.md)。
 
 实际 SDK 三信号已通过公开诊断命令发送，Collector 保留完整原始批次、属性、
 资源身份和纳秒发生时间。原样和 gzip 重发保留各自接收事实与重复标记；gzip
@@ -132,7 +131,7 @@ JSON SHA-256 前后一致，旧 `local:*` context 和创建回执通过新 HTTP 
 
 正式 import 导入旧 Console upgrade schema5的真实消费现场副本，保留源原件，副本Harness迁移至6。新的cursor从0读至4；4条旧event IDs/lifecycle保持（1 consumed、3 pending），wake_batch_events仍3，4条原local:N delivery各duplicate_count0→1。这是通过原delivery去重保留旧消费事实，不是跳latest cursor。导入平台的历史consumed_at也保持原值，feed不会修改它。
 
-新增object receipt入口实际GET原创建回执、退出0。完整原始证据与具体请求见[独立接入反馈](dual-harness/results.md)，其中包括双client绑定、每代generation、受理/终态、原SQLite只读事实与receipt JSON。实际native Agent grant/turn执行、close后的native清理和真实GitHub接入未获本轮模型授权，未验证。
+新增object receipt入口实际GET原创建回执、退出0。完整原始证据与具体请求见当时的本地记录 `dual-harness/results.md`，其中包括双client绑定、每代generation、受理/终态、原SQLite只读事实与receipt JSON。实际native Agent grant/turn执行、close后的native清理和真实GitHub接入未获本轮模型授权，未验证。
 
 2026-10-11 整体 Console 的实际操作证据在 `platform-console/`。仅装配平台时，
 浏览器完成 Issue 创建、评论及不依赖 Harness Profile 的指派；关联 PR #2 发布固定

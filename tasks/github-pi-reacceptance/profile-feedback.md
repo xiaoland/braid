@@ -6,7 +6,7 @@
 
 ## 已采用的通用能力
 
-`skills/braid-collaboration/` 保留 SKILL.md 与组织工作、交接与变化、接受与关闭、
+当时的 `skills/braid-collaboration/` 保留 SKILL.md 与组织工作、交接与变化、接受与关闭、
 完整例子四份 reference。操作部分按独立 Braid 的双上游、serve/run、对象 CLI
 和 Console/OTLP 调整；包内引用不依赖整个软件 checkout 或相邻 SVC 目录。
 技能独立发现、按需读取，不安装、不编译嵌入、不加入默认 Profile。
@@ -26,7 +26,7 @@ Profile id/revision/digest 加入会话、生命周期及 provider payload 的 O
 Factory preset/variant、模型费用配方、强制 SVC/vision/reviewer/cleaner、develop/main
 分支流程和 ARC/Lab 仍归消费方；没有复制它们为 Braid 默认行为。Braid 也没有
 添加空 tools/MCP 管理器或 Codex 技能装配接口。能力及限制归
-[Profile 指南](../../docs/user-manual/profiles.md)，恢复合同归技术说明。
+[Profile 指南](../../docs/user-manual/profiles.md)。
 
 ## 反馈与限定
 

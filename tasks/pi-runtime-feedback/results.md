@@ -30,8 +30,7 @@ runner PID 报成功；Node launcher 与真正 writer PID 分开，lease 使用�
 固定模型／角色、资源压力政策，以及 FFF／其它工具描述删改不迁。
 技能保持独立文件，不内联到提示。
 
-生产合同归 [provider 技术说明](../../docs/20-product-tdd/app-server.md)，
-安装与处置方法归 [原生材料说明](../../native/pi/README.md)。
+安装与处置方法见 [原生材料说明](../../native/pi/README.md)。
 
 ## 实际反馈
 

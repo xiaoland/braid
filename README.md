@@ -55,7 +55,7 @@ Braid is a local Rust application. It connects to GitHub through a GitHub App or
 
 ## Get started
 
-The current packaged installation targets **macOS on Apple Silicon**. You'll need authenticated [GitHub CLI (`gh`)](https://cli.github.com/), a repository where you can install a GitHub App, and credentials for your selected coding-agent provider. See the [setup guide](docs/user-manual/setup.md) for full prerequisites and Codex/Pi configuration.
+Release builds target **Apple Silicon macOS** and **x86-64 Linux**. You'll need authenticated [GitHub CLI (`gh`)](https://cli.github.com/), a repository where you can install a GitHub App, and credentials for your selected coding-agent provider. See the [setup guide](docs/user-manual/setup.md) for full prerequisites and Codex/Pi configuration.
 
 **1. Install Braid**
 
@@ -92,7 +92,7 @@ The instance key defaults to the repository owner; replace `owner` with your cho
 A repository maintainer can activate Braid by posting a visible, trusted `@braid` mention in an Issue. Ordinary GitHub Apps cannot be selected as native Issue assignees; assignment requires a separately provisioned GitHub Agent App. The [setup guide](docs/user-manual/setup.md#activating-braid-on-an-issue) explains this distinction.
 
 > [!NOTE]
-> Braid is an early-stage, local-first project. Review the [supported scope](docs/10-prd/scope.md) and [deployment guide](docs/40-deployment/README.md) before relying on it for unattended work.
+> Braid is an early-stage, local-first project. Review the [operations guide](docs/user-manual/operations.md) before relying on it for unattended work.
 
 ## 内建协作平台
 
@@ -116,14 +116,6 @@ braid console --platform-config /absolute/path/to/platform.toml --config /absolu
 并提供浏览器可视化。Console 接入平台对象 API 和统一 Harness 控制接口，支持
 GitHub 或内建上游，不经 CLI 子进程；停止 Harness 后 Collector 和平台仍可使用。操作方法和数据边界见[Console 指南](docs/user-manual/console.md)。
 
-## Design boundaries
-
-- **Current state over transcript history.** Braid deterministically projects the GitHub objects that matter to a task; it does not ask another model to invent a replacement summary.
-- **Events are signals, not truth.** A webhook tells Braid that something changed. The authoritative content comes from GitHub's current state.
-- **Changes can remove stale context.** Editing or removing material already projected into a session can cause Braid to rebuild context and replace that session.
-- **Agents can update their own working memory.** Useful design decisions belong in Issue/PR descriptions and concise discussion; every internal turn need not become a public comment.
-- **Incomplete context is visible.** When the complete context cannot be made available, Braid does not silently truncate it and send an apparently complete view to the agent.
-
 ## Documentation
 
 | Start here | For |
@@ -132,19 +124,8 @@ GitHub 或内建上游，不经 CLI 子进程；停止 Harness 后 Collector 和
 | [Built-in platform](docs/user-manual/local.md) | Platform and Harness setup, objects, candidate publication, and migration. |
 | [自主 root 运行](docs/user-manual/run.md) | One root Issue or description drives Agent decomposition, implementation, and a bounded delivery lifecycle. |
 | [Web Console](docs/user-manual/console.md) | OTLP collection, visualization, and Harness control for either upstream. |
-| [独立协作技能](skills/README.md) | 按需采用 braid-collaboration 方法材料；不自动安装、加载或绑定软件。 |
 | [Agent Profile](docs/user-manual/profiles.md) | Pi 技能、原生角色材料的明确选择与恢复身份。 |
-| [Product model](docs/10-prd/README.md) | Purpose, working memory, Issue/PR collaboration, and current product scope. |
-| [Context design](docs/20-product-tdd/context.md) | Current-state projection, revisions, invalidation, and replacement. |
-| [Runtime lifecycle](docs/20-product-tdd/lifecycle.md) | Events, scheduling, sessions, and recoverability. |
-| [Deployment & observability](docs/40-deployment/README.md) | Configuration, migrations, diagnostics, and operations. |
-| [Real end-to-end acceptance](docs/10-prd/acceptance.md) | How the complete GitHub-to-agent workflow is verified. |
+| [Operations](docs/user-manual/operations.md) | Database upgrades, telemetry storage and recovery. |
+| [Tunnel](docs/user-manual/tunnel.md) | Public webhook connectivity and troubleshooting. |
 
-For source development, run `cargo build --locked` from the checkout and invoke
-`target/debug/braid` to exercise that build. For the documentation map and
-repository workflow, see the [documentation index](docs/index.md) and
-[`AGENTS.md`](AGENTS.md). See the [MIT license](LICENSE).
-
-
-Braid 使用编译、回归测试、实际操作及获授权实验取得反馈。测试验证局部行为和故障边界；真实 GitHub、provider 和 OTel 原始证据及人工判断构成产品验收依据。
-开发验证命令、测试归属及不能由本地回归证明的范围见[验证分层](docs/10-prd/acceptance.md#开发回归与产品验收的分层)。
+[MIT license](LICENSE)

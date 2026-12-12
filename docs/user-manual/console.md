@@ -85,7 +85,7 @@ revision 前提，采纳前应重新核对当前候选。
 logs，不写普通 stderr/journal，也不复制为 trace event。普通日志保留生命周期与
 关联信息，payload 覆盖用指标计数，不逐 chunk 输出摘要。配置外部 LGTM、按
 trace/session 回读、探针结果边界和销毁临时后端的方法见
-[部署观测指南](../40-deployment/README.md#opentelemetry)。Console Collector
+[部署观测指南](operations.md#opentelemetry)。Console Collector
 和外部 LGTM 是可选接收端，不要把端口可达或 SDK export success 当作持续存储证明。
 
 页面以文本呈现不可信内容，不执行记录中的 HTML。HTTP 接口校验 loopback Host

@@ -37,4 +37,4 @@ Mac arm64 上按低并发执行，全部安装、cache、HOME、临时、运行�
 
 本轮没有模型调用、同步/异步子 Agent 推理、实际重试/压缩、错误后队列恢复或终态 hook 故障实验。JSON/print 长任务和图片接线取得源码及编译反馈，没有取得模型执行反馈；Linux/x64 和其它可选插件也未实际运行。不能将安装、行政操作或编译通过当成真实模型端到端验收；旧 ARC/GitHub 资格结论不变。
 
-持续的安装与操作说明归 [native/pi/README.md](../../native/pi/README.md)，跨组件运行合同归 [provider 技术说明](../../docs/20-product-tdd/app-server.md)。OAR 保持候选地位，其采用判断保留在 [调查设计](oar-integration-design.md)。
+安装与操作见 [native/pi/README.md](../../native/pi/README.md)。本轮未采用 OAR。

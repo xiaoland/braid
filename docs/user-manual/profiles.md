@@ -34,8 +34,7 @@ native_template = "materials/pi-issue"
 技能独立保存，包含按需读取的 references 和工具资源。Pi 使用显式技能发现入口，
 提示词只包含名称、description 和路径；Braid 不把 SKILL.md 或 reference 正文拼入
 system、profile 或任务输入。已选锁定插件附带的技能仍由安装 manifest 决定；
-项目或用户目录中未选择的技能不自动加入。仓库的 [braid-collaboration](../../skills/README.md)
-是可选方法材料，Braid 不自动安装或启用它。
+项目或用户目录中未选择的技能不自动加入。
 
 Pi 模板是材料源，允许 `settings.json` 和 `agents/*.md`，不携带 auth、原生会话、
 缓存或临时文件。未指定模板时，已有 `RuntimeEntry.home` 的受支持语义文件作为
