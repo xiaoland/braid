@@ -127,3 +127,88 @@ fn human_edit_of_a_braid_authored_body_is_not_an_echo_or_an_urgent_mention() {
     assert!(!event.mention_candidate);
     assert_eq!(event.origin, "external");
 }
+
+#[test]
+fn a_child_never_borrows_its_parents_mention_even_when_its_body_is_absent() {
+    for name in ["issue_comment", "pull_request_review_comment", "pull_request_review"] {
+        let mut p = payload();
+        p["issue"]["body"] = json!("parent @braid");
+        if name != "issue_comment" {
+            p["pull_request"] = p.as_object_mut().unwrap().remove("issue").unwrap();
+        }
+        let child = if name == "pull_request_review" {
+            p["review"] = p.as_object_mut().unwrap().remove("comment").unwrap();
+            "review"
+        } else {
+            "comment"
+        };
+        p[child]["body"] = Value::Null;
+        if child == "comment" {
+            let event = parse(&p, name);
+            assert_eq!(event.kind, EventKind::Wake);
+            assert!(event.requires_attention && event.reaction_target.is_some());
+            assert!(!event.mention_candidate);
+        }
+        p["action"] = json!("edited");
+        p["changes"] = json!({"body":{"from":"parent @braid"}});
+        p[child].as_object_mut().unwrap().remove("body");
+        let event = parse(&p, name);
+        assert_eq!(event.kind, EventKind::Invalidate);
+        assert!(event.requires_attention);
+        assert!(!event.mention_candidate);
+    }
+}
+
+#[test]
+fn only_a_visible_body_edit_can_repeat_a_mention() {
+    for (name, field) in [("issues", "issue"), ("pull_request", "pull_request")] {
+        let mut p = payload();
+        p.as_object_mut().unwrap().remove("comment");
+        if field == "pull_request" {
+            p[field] = p.as_object_mut().unwrap().remove("issue").unwrap();
+        }
+        p["action"] = json!("edited");
+        p[field]["body"] = json!("<!-- new --> 讨论 @braid");
+        p[field]["title"] = json!("new title");
+        let hidden = json!({"from":"<!-- old --> 讨论 @braid"});
+        for (changes, kind, candidate) in [
+            (json!({"body":hidden}), EventKind::Noop, false),
+            (json!({"title":{"from":"old"}}), EventKind::Invalidate, false),
+            (json!({"title":{"from":"old"},"body":hidden}), EventKind::Invalidate, false),
+            (Value::Null, EventKind::Invalidate, false),
+            (json!({"body":{"from":"previous @braid"}}), EventKind::Invalidate, true),
+        ] {
+            p["changes"] = changes;
+            let event = parse(&p, name);
+            assert_eq!((event.kind, event.mention_candidate), (kind, candidate), "{name} {p}");
+            assert_eq!(event.requires_attention, kind == EventKind::Invalidate);
+        }
+    }
+}
+
+#[test]
+fn incidental_bodies_on_unrelated_events_cannot_activate_a_work_item() {
+    let mut p = payload();
+    p.as_object_mut().unwrap().remove("comment");
+    p["issue"]["body"] = json!("@braid");
+    for (name, action) in [("unrecognized", "opened"), ("issue_dependencies", "created")] {
+        p["action"] = json!(action);
+        let event = parse(&p, name);
+        assert_eq!(event.kind, EventKind::Noop);
+        assert!(!event.mention_candidate);
+        assert!(!event.requires_attention);
+    }
+}
+
+#[test]
+fn submitting_a_review_remains_an_ordinary_wake() {
+    let mut review = payload();
+    review["action"] = json!("submitted");
+    review["pull_request"] = review.as_object_mut().unwrap().remove("issue").unwrap();
+    review["review"] = review.as_object_mut().unwrap().remove("comment").unwrap();
+    let event = parse(&review, "pull_request_review");
+    assert_eq!(event.kind, EventKind::Wake);
+    assert!(event.requires_attention);
+    assert!(!event.mention_candidate);
+    assert!(event.reaction_target.is_none());
+}

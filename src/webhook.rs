@@ -69,39 +69,34 @@ pub fn parse_verified(
     let cross_surface_invalidation = event_name == "issues" && action.as_deref() == Some("edited");
     let actor_node_id = payload.sender.as_ref().and_then(|actor| actor.node_id.clone());
     let actor_login = payload.sender.as_ref().map(|actor| actor.login.clone());
-    let body_text = payload
-        .comment
-        .as_ref()
-        .and_then(|comment| comment.body.as_deref())
-        .or_else(|| payload.review.as_ref().and_then(|review| review.body.as_deref()))
-        .or_else(|| payload.issue.as_ref().and_then(|issue| issue.body.as_deref()))
-        .or_else(|| payload.pull_request.as_ref().and_then(|pr| pr.body.as_deref()));
     let agent_origin = actor_node_id.as_deref() == Some(actors.app_node_id)
         || actor_login.as_deref() == Some(actors.app_login)
         || actor_node_id.as_ref().is_some_and(|node_id| actors.agent_node_ids.contains(node_id));
     let target = target(event_name, &payload, action.as_deref());
     let known = is_known_event(event_name);
-    let (mut mapped_kind, detail) = classify(event_name, action.as_deref());
-    if action.as_deref() == Some("edited") && unchanged_visible_edit(&payload, body_text) {
-        mapped_kind = EventKind::Noop;
-    }
-    let kind = if agent_origin { EventKind::OriginEcho } else { mapped_kind };
+    let visible_body = target.object_body.as_deref().map(context::filter_html_comments);
+    let (mapped_kind, detail) = classify(event_name, action.as_deref());
+    let edit = (mapped_kind == EventKind::Invalidate && action.as_deref() == Some("edited"))
+        .then(|| visible_edit(&payload, visible_body.as_deref()));
+    let opening =
+        matches!(event_name, "issues" | "pull_request") && action.as_deref() == Some("opened");
+    let creation = mapped_kind == EventKind::Wake && action.as_deref() == Some("created");
     let mention_candidate = !agent_origin
-        && matches!(action.as_deref(), Some("created" | "edited" | "opened"))
-        && body_text.is_some_and(|body| has_visible_mention(body, configured_handle));
-    // An opening-body mention would otherwise classify as a consumed-at-ingest
-    // noop and vanish before trusted-mention resolution can run; keep it
-    // pending as a mention candidate (kind is truthful: it IS a mention).
-    let kind = if !agent_origin
-        && mention_candidate
-        && kind == EventKind::Noop
-        && action.as_deref() == Some("opened")
-    {
+        && (opening || creation || edit == Some(Edit::Body))
+        && target
+            .object_body
+            .as_deref()
+            .is_some_and(|body| has_visible_mention(body, configured_handle));
+    let kind = if agent_origin {
+        EventKind::OriginEcho
+    } else if opening && mention_candidate {
         EventKind::Mention
+    } else if edit == Some(Edit::Unchanged) {
+        EventKind::Noop
     } else {
-        kind
+        mapped_kind
     };
-    let reaction_target = if !agent_origin && action.as_deref() == Some("created") {
+    let reaction_target = if !agent_origin && creation {
         comment_reaction_target(event_name, &payload)
     } else {
         None
@@ -112,17 +107,12 @@ pub fn parse_verified(
         target.object_body.as_deref(),
     ) {
         (Some(node_id), Some(version), body) if matches!(event_name, "issues" | "pull_request") => {
-            let title = payload
-                .issue
-                .as_ref()
-                .and_then(|i| i.title.as_deref())
-                .or_else(|| payload.pull_request.as_ref().and_then(|p| p.title.as_deref()));
+            let title = payload.title();
             Some(crate::store::publication_digest(node_id, version, title, body.unwrap_or("")))
         }
         (Some(node_id), Some(version), body) => Some(object_digest(node_id, version, body)),
         _ => None,
     };
-    let visible_body = target.object_body.as_deref().map(context::filter_html_comments);
     let identity = change_identity(event_name, action.as_deref(), &target);
     Ok(IngressEvent {
         identity,
@@ -180,23 +170,32 @@ fn comment_reaction_target(event_name: &str, payload: &Payload) -> Option<Reacti
     Some(ReactionTarget { kind, database_id: payload.comment.as_ref()?.id.to_string() })
 }
 
-fn unchanged_visible_edit(payload: &Payload, body: Option<&str>) -> bool {
+#[derive(PartialEq, Eq)]
+enum Edit {
+    Body,
+    Title,
+    Unchanged,
+    Unknown,
+}
+
+fn visible_edit(payload: &Payload, visible_body: Option<&str>) -> Edit {
     let Some(changes) = &payload.changes else {
-        return false;
+        return Edit::Unknown;
     };
-    if changes.body.is_none() && changes.title.is_none() {
-        return false;
+    if let Some(old) = &changes.body
+        && context::filter_html_comments(old.from.as_deref().unwrap_or_default())
+            != visible_body.unwrap_or_default()
+    {
+        return Edit::Body;
     }
-    let body_unchanged = changes.body.as_ref().is_none_or(|old| {
-        context::filter_html_comments(old.from.as_deref().unwrap_or(""))
-            == context::filter_html_comments(body.unwrap_or(""))
-    });
-    let title = payload
-        .issue
-        .as_ref()
-        .and_then(|i| i.title.as_deref())
-        .or_else(|| payload.pull_request.as_ref().and_then(|p| p.title.as_deref()));
-    body_unchanged && changes.title.as_ref().is_none_or(|old| old.from.as_deref() == title)
+    if let Some(old) = &changes.title {
+        if old.from.as_deref() != payload.title() {
+            return Edit::Title;
+        }
+    } else if changes.body.is_none() {
+        return Edit::Unknown;
+    }
+    Edit::Unchanged
 }
 
 fn verify_signature(signature: &str, body: &[u8], secret: &[u8]) -> Result<(), WebhookError> {
@@ -292,55 +291,55 @@ fn target(event_name: &str, payload: &Payload, action: Option<&str>) -> Target {
             (pull_request.node_id.clone(), "pr", pull_request.number, state)
         })
     };
-    let object = payload
-        .comment
-        .as_ref()
-        .map(|comment| {
-            let timestamp = comment.updated_at.clone().or_else(|| comment.created_at.clone());
-            let version = timestamp.map(|timestamp| {
-                let lifecycle = if action == Some("deleted") { "deleted" } else { "active" };
-                format!("{timestamp}:{lifecycle}:")
-            });
-            (comment.node_id.clone(), Some(comment.id.to_string()), version, comment.body.clone())
-        })
-        .or_else(|| {
-            payload.review.as_ref().map(|review| {
-                (
-                    review.node_id.clone(),
-                    review.id.map(|id| id.to_string()),
-                    review.updated_at.clone().or_else(|| review.submitted_at.clone()),
-                    review.body.clone(),
-                )
-            })
-        })
-        .or_else(|| {
-            payload.thread.as_ref().map(|thread| {
-                let version = thread.updated_at.as_deref().map(|updated_at| {
-                    format!("webhook:{updated_at}:{}", action.unwrap_or("changed"))
+    let object = match event_name {
+        "issue_comment" | "pull_request_review_comment" => {
+            payload.comment.as_ref().map(|comment| {
+                let timestamp = comment.updated_at.clone().or_else(|| comment.created_at.clone());
+                let version = timestamp.map(|timestamp| {
+                    let lifecycle = if action == Some("deleted") { "deleted" } else { "active" };
+                    format!("{timestamp}:{lifecycle}:")
                 });
-                (thread.node_id.clone(), None, version, None)
-            })
-        })
-        .or_else(|| {
-            payload.pull_request.as_ref().map(|pull_request| {
                 (
-                    pull_request.node_id.clone(),
-                    Some(pull_request.number.to_string()),
-                    pull_request.updated_at.clone(),
-                    pull_request.body.clone(),
+                    comment.node_id.clone(),
+                    Some(comment.id.to_string()),
+                    version,
+                    comment.body.clone(),
                 )
             })
-        })
-        .or_else(|| {
-            payload.issue.as_ref().map(|issue| {
-                (
-                    issue.node_id.clone(),
-                    Some(issue.number.to_string()),
-                    issue.updated_at.clone(),
-                    issue.body.clone(),
-                )
-            })
-        });
+        }
+        "pull_request_review" => payload.review.as_ref().map(|review| {
+            (
+                review.node_id.clone(),
+                review.id.map(|id| id.to_string()),
+                review.updated_at.clone().or_else(|| review.submitted_at.clone()),
+                review.body.clone(),
+            )
+        }),
+        "pull_request_review_thread" => payload.thread.as_ref().map(|thread| {
+            let version = thread
+                .updated_at
+                .as_deref()
+                .map(|updated_at| format!("webhook:{updated_at}:{}", action.unwrap_or("changed")));
+            (thread.node_id.clone(), None, version, None)
+        }),
+        "pull_request" => payload.pull_request.as_ref().map(|pull_request| {
+            (
+                pull_request.node_id.clone(),
+                Some(pull_request.number.to_string()),
+                pull_request.updated_at.clone(),
+                pull_request.body.clone(),
+            )
+        }),
+        "issues" | "issue_dependencies" => payload.issue.as_ref().map(|issue| {
+            (
+                issue.node_id.clone(),
+                Some(issue.number.to_string()),
+                issue.updated_at.clone(),
+                issue.body.clone(),
+            )
+        }),
+        _ => None,
+    };
     let repository =
         payload.repository.as_ref().map_or("unknown", |repository| repository.full_name.as_str());
     let reference = event_reference(
@@ -476,6 +475,15 @@ struct Payload {
     review: Option<Review>,
     thread: Option<ReviewThread>,
     changes: Option<Changes>,
+}
+
+impl Payload {
+    fn title(&self) -> Option<&str> {
+        self.issue
+            .as_ref()
+            .and_then(|i| i.title.as_deref())
+            .or_else(|| self.pull_request.as_ref().and_then(|pr| pr.title.as_deref()))
+    }
 }
 
 #[derive(Debug, Deserialize)]
