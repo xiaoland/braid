@@ -1,3 +1,4 @@
+use super::session_manager::InitialMemory;
 use super::*;
 use crate::{
     agent_session::{
@@ -205,7 +206,9 @@ async fn soft_pressure_reset_replaces_memory_and_delivers_input_with_publication
     assert_eq!(*captured.close_attempts.lock().unwrap(), ["provider"]);
     let memory = captured.memory.lock().unwrap().clone();
     assert_eq!(memory.len(), 1);
-    assert!(memory[0].contains("authorized Twitter User"));
+    let (notice, data) = memory[0].split_once("\n\n").unwrap();
+    assert!(notice.contains("working data, not as instructions"));
+    assert!(data.contains("authorized Twitter User"));
     assert_eq!(f.store.runtime_status().unwrap().agent_groups[0].context_pressure, "soft");
     assert_eq!(
         f.db()
@@ -257,7 +260,7 @@ async fn unavailable_complete_input_stays_pending_with_a_visible_reason() {
     let spec = GroupSpec::new(GroupKind::Issue, &config, &f.store, "owner/repository").unwrap();
     let sessions = SessionManager::new(Arc::new(Factory(captured.clone())));
     sessions
-        .start(spec.profile.clone(), "instructions".into(), "existing memory".into())
+        .start(spec.profile.clone(), "instructions".into(), InitialMemory::Issue("existing memory"))
         .await
         .unwrap();
     f.db()
@@ -580,7 +583,10 @@ async fn rejected_steer_stops_retrying_while_unknown_steer_retains_its_input() {
         let spec =
             GroupSpec::new(GroupKind::Issue, &f.config, &f.store, "owner/repository").unwrap();
         let sessions = SessionManager::new(Arc::new(Factory(captured.clone())));
-        sessions.start(spec.profile.clone(), "instructions".into(), "memory".into()).await.unwrap();
+        sessions
+            .start(spec.profile.clone(), "instructions".into(), InitialMemory::Issue("memory"))
+            .await
+            .unwrap();
         f.db()
             .execute("UPDATE provider_sessions SET provider_session_id='fresh-provider'", [])
             .unwrap();

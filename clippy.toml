@@ -1,0 +1,7 @@
+await-holding-invalid-types = [
+    { path = "rusqlite::Transaction", reason = "Finish the SQLite transaction before awaiting I/O" },
+    { path = "rusqlite::Savepoint", reason = "Release the SQLite savepoint before awaiting I/O" },
+]
+disallowed-methods = [
+    { path = "std::thread::sleep", reason = "Use tokio::time::sleep on executor threads" },
+]

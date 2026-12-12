@@ -83,16 +83,14 @@ pub fn initialize(config: &PlatformConfig) -> Result<()> {
     if !has_binding {
         config.validate_git_source()?;
     }
-    if old_version
-        .is_some_and(|version| version < MIGRATIONS.last().expect("platform migrations").0)
+    if let Some(version) = old_version
+        && version < MIGRATIONS.last().expect("platform migrations").0
     {
         connection.backup(
             rusqlite::MAIN_DB,
-            config.backups.join(format!(
-                "platform-schema{}-{}.sqlite3",
-                old_version.unwrap(),
-                uuid::Uuid::now_v7()
-            )),
+            config
+                .backups
+                .join(format!("platform-schema{version}-{}.sqlite3", uuid::Uuid::now_v7())),
             None,
         )?;
     }
@@ -186,4 +184,24 @@ pub fn import(config: &PlatformConfig, source: &Path) -> Result<()> {
     let _ = std::fs::remove_file(&temporary);
     old.execute_batch("ROLLBACK")?;
     result
+}
+
+#[test]
+fn embedded_platform_migrations_match_the_complete_sequence_on_disk() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/platform");
+    let mut files = std::fs::read_dir(root.join("migrations"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "sql"))
+        .collect::<Vec<_>>();
+    files.sort();
+    assert_eq!(files.len() + 1, MIGRATIONS.len());
+    let paths = std::iter::once(root.join("schema.sql")).chain(files);
+    for (index, (path, (version, name, sql))) in paths.zip(MIGRATIONS).enumerate() {
+        assert_eq!(version as usize, index + 1);
+        if version > 1 {
+            assert!(path.ends_with(format!("{version:04}_{name}.sql")), "{path:?}");
+        }
+        assert_eq!(std::fs::read(&path).unwrap(), sql.as_bytes(), "{path:?}");
+    }
 }

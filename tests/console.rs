@@ -42,6 +42,10 @@ fn checked(command: &mut Command) {
     assert!(output.status.success(), "{command:?}: {}", String::from_utf8_lossy(&output.stderr));
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "Synchronous subprocess test without a Tokio runtime"
+)]
 fn wait_for<T>(label: &str, mut read: impl FnMut() -> Option<T>) -> T {
     let deadline = Instant::now() + Duration::from_secs(15);
     loop {

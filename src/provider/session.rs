@@ -1,4 +1,3 @@
-#![allow(clippy::all, clippy::pedantic)]
 use std::sync::{
     Arc, OnceLock,
     atomic::{AtomicBool, Ordering},
@@ -173,6 +172,37 @@ impl ProviderAgentSession {
         self.inner.lock().await.thread_id.clone()
     }
 
+    fn confirm_start(
+        &self,
+        inner: &mut SessionInner,
+        thread: &str,
+        turn_id: &str,
+        observed: bool,
+    ) -> Result<SendResult, SessionError> {
+        crate::telemetry::bind_provider_turn(thread, turn_id);
+        if inner.current_turn_id.is_none()
+            && inner.early_terminal.as_ref().is_some_and(|(id, _, _)| id == turn_id)
+        {
+            inner.status = SessionStatus::Starting;
+        }
+        if inner.status == SessionStatus::Failed && !observed {
+            return Err(SessionError::Unknown("connection lost before start was confirmed".into()));
+        }
+        if inner.note_turn_started(turn_id) {
+            crate::telemetry::lifecycle_event(thread, Some(turn_id), "prompt", "accepted", None);
+            let _ = self
+                .events
+                .send(SessionEvent::TurnStarted { provider_turn_id: turn_id.to_owned() });
+        }
+        if let Some((ended, status, error)) = inner.early_terminal.take()
+            && ended == turn_id
+            && inner.current_turn_id.as_deref() == Some(&ended)
+        {
+            self.finish_turn(inner, ended, &status, error);
+        }
+        Ok(SendResult::Started)
+    }
+
     fn finish_turn(
         &self,
         inner: &mut SessionInner,
@@ -316,7 +346,7 @@ impl AgentSession for ProviderAgentSession {
                 .ok_or_else(|| SessionError::Failed("no provider session to close".into()))?;
             let mut interruption_error = None;
             if let Some(turn) = turn.as_ref() {
-                let interruption = self.provider.interrupt(&thread, &turn).await;
+                let interruption = self.provider.interrupt(&thread, turn).await;
                 interruption_error = interruption.as_ref().err().map(ToString::to_string);
                 if interruption.is_ok() && !self.inner.lock().await.stopped {
                     let _ = tokio::time::timeout(std::time::Duration::from_secs(30), async {
@@ -352,10 +382,10 @@ impl AgentSession for ProviderAgentSession {
                 result.as_ref().err().map(ToString::to_string).as_deref(),
             );
         }
-        if result.is_ok() {
-            if let Some(listener) = self.listener.get() {
-                listener.abort();
-            }
+        if result.is_ok()
+            && let Some(listener) = self.listener.get()
+        {
+            listener.abort();
         }
         *cached = Some(result.clone());
         result
@@ -403,38 +433,7 @@ impl AgentSession for ProviderAgentSession {
         let observed =
             inner.current_turn_id.is_some() || inner.last_terminal_turn_id != previous_terminal;
         match result {
-            Ok(turn) => {
-                crate::telemetry::bind_provider_turn(&thread, &turn.turn_id);
-                if inner.current_turn_id.is_none()
-                    && inner.early_terminal.as_ref().is_some_and(|(id, _, _)| id == &turn.turn_id)
-                {
-                    inner.status = SessionStatus::Starting;
-                }
-                if inner.status == SessionStatus::Failed && !observed {
-                    return Err(SessionError::Unknown(
-                        "connection lost before start was confirmed".into(),
-                    ));
-                }
-                if inner.note_turn_started(&turn.turn_id) {
-                    crate::telemetry::lifecycle_event(
-                        &thread,
-                        Some(&turn.turn_id),
-                        "prompt",
-                        "accepted",
-                        None,
-                    );
-                    let _ = self
-                        .events
-                        .send(SessionEvent::TurnStarted { provider_turn_id: turn.turn_id.clone() });
-                }
-                if let Some((ended, status, error)) = inner.early_terminal.take()
-                    && ended == turn.turn_id
-                    && inner.current_turn_id.as_deref() == Some(&ended)
-                {
-                    self.finish_turn(&mut inner, ended, &status, error);
-                }
-                Ok(SendResult::Started)
-            }
+            Ok(turn) => self.confirm_start(&mut inner, &thread, &turn.turn_id, observed),
             Err(error) if observed => {
                 crate::telemetry::lifecycle_event(
                     &thread,

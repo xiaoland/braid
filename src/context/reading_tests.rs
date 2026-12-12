@@ -237,3 +237,59 @@ async fn associated_issue_and_review_thread_bodies_are_fully_materialized() {
     assert_eq!(result["review_threads"][0]["comments"][0]["body"], "Review thread discussion");
     task.abort();
 }
+
+#[tokio::test]
+async fn context_limits_count_visible_utf8_bytes_and_never_trim_the_tail() {
+    let (client, _, task) = server(false, false, false, None).await;
+    let mut issue =
+        materialize_issue(&client, &"owner/repo#1".parse().unwrap(), 100).await.unwrap();
+    task.abort();
+    issue.body = "讨论 🧵<!-- omit -->正文".into();
+    let context = CanonicalContext::Issue(issue);
+    let full = render(&context, 0.5, usize::MAX).unwrap();
+    assert!(full.text.contains("讨论 🧵正文"));
+    assert!(!full.text.contains("omit"));
+    assert!(full.text.contains("Complete comment body"));
+    let bytes = full.text.len();
+    let normal = render(&context, 0.5, bytes * 2).unwrap();
+    assert_eq!(normal.pressure, ContextPressure::Normal);
+    let soft = render(&context, 0.5, bytes).unwrap();
+    assert_eq!(soft.pressure, ContextPressure::Soft);
+    assert_eq!(soft.text, full.text);
+    assert_eq!(soft.revision, normal.revision);
+    assert!(matches!(
+        render(&context, 0.5, bytes - 1),
+        Err(ContextError::TooLarge { bytes: size, hard_bytes }) if size == bytes && hard_bytes == bytes - 1
+    ));
+}
+
+#[tokio::test]
+async fn pr_memory_omits_hidden_bodies_even_when_the_source_still_contains_them() {
+    let (client, _, task) = server(true, false, false, Some("rich")).await;
+    let mut pr =
+        materialize_pull_request(&client, &"owner/repo#1".parse().unwrap(), 100).await.unwrap();
+    task.abort();
+    pr.associated_issues[0].body = "design sentinel".into();
+    pr.conversation[0].body = Some("folded sentinel".into());
+    pr.conversation[1].body = Some("deleted sentinel".into());
+    let mut context = CanonicalContext::PullRequest(pr);
+    let visible = render(&context, 0.8, 100_000).unwrap();
+    let bodies =
+        ["design sentinel", "folded sentinel", "deleted sentinel", "Review thread discussion"];
+    for body in bodies {
+        assert!(visible.text.contains(body), "{body}");
+    }
+    let CanonicalContext::PullRequest(pr) = &mut context else { unreachable!() };
+    pr.associated_issues[0].state = "CLOSED".into();
+    pr.conversation[0].minimized = true;
+    pr.conversation[1].deleted = true;
+    pr.review_threads[0].resolved = true;
+    let hidden = render(&context, 0.8, 100_000).unwrap();
+    for body in bodies {
+        assert!(!hidden.text.contains(body), "{body}");
+    }
+    for state in ["closed", "minimized", "deleted", "resolved"] {
+        assert!(hidden.text.contains(state), "{state}");
+    }
+    assert_ne!(visible.revision, hidden.revision);
+}

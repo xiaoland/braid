@@ -137,3 +137,23 @@ fn v1_upgrade_preserves_the_association_and_comment_and_takes_only_one_backup() 
     let comment: String = db.query_row("SELECT lifecycle FROM canonical_objects WHERE node_id='comment' AND work_item_node_id='issue' AND version='v1'", [], |row| row.get(0)).unwrap();
     assert_eq!(comment, "active");
 }
+
+#[test]
+fn every_migration_is_embedded_once_in_version_order() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations");
+    let mut files = std::fs::read_dir(root)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "sql"))
+        .collect::<Vec<_>>();
+    files.sort();
+    assert_eq!(files.len(), super::MIGRATIONS.len());
+    assert_eq!(files.len(), DATABASE_SCHEMA_VERSION as usize);
+    for (index, (path, migration)) in files.iter().zip(super::MIGRATIONS).enumerate() {
+        let version = index + 1;
+        assert_eq!(migration.version as usize, version);
+        let filename = format!("{version:04}_{}.sql", migration.name);
+        assert!(path.ends_with(&filename), "{path:?} should end in {filename}");
+        assert_eq!(std::fs::read(path).unwrap(), migration.sql.as_bytes(), "{filename}");
+    }
+}

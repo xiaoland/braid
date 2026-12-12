@@ -25,8 +25,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
-      - run: rustup toolchain install 1.93.0 --profile minimal --component clippy,rustfmt --target ${{ matrix.target }}
+          fetch-depth: 0
+      - name: Check active task count
+        run: test "$(git ls-files 'tasks/packet.md' 'tasks/**/packet.md' | wc -l)" -le 1
+      - name: Reject blanket lint overrides
+        run: |
+          if git grep -nE '^[[:space:]]*#!?\[(allow|expect)\([^)]*(warnings|clippy::(all|pedantic|restriction))([, )]|$)' -- '*.rs'; then
+            exit 1
+          fi
+      - name: Protect released migrations
+        run: |
+          release=$(git describe --tags --match 'v[0-9]*' --abbrev=0)
+          git diff --exit-code --no-renames --diff-filter=a "$release" HEAD -- migrations/ src/platform/schema.sql src/platform/migrations/
+      - run: rustup target add ${{ matrix.target }}
       - uses: actions/setup-node@v4
         with:
           node-version: 24.15.0
@@ -34,6 +45,18 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked --all-targets
+      - name: Keep private Rust modules out of integration test binaries
+        shell: bash
+        run: |
+          for test in tests/*.rs; do
+            name=$(basename "$test" .rs)
+            deps=(target/debug/deps/"$name"-*.d)
+            test -f "${deps[0]}"
+            if grep -E '(^|[ /])src/[^ :]+[.]rs:' "${deps[@]}"; then
+              echo "::error file=$test::Move private module tests into the braid unit target"
+              exit 1
+            fi
+          done
       - name: Verify the installed Pi runtime and factory cleanup
         if: matrix.name == 'linux'
         env:
