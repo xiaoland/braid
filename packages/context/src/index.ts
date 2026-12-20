@@ -50,8 +50,10 @@ function discussion({ author, visibility, body }: Comment) {
 function workItem(item: Snapshot, linked = false): Section[] {
   const ref = reference(item);
   const { title, state } = item;
-  if (linked && state === "closed") return [{ ref, data: { title, state } }];
+  const address = item.displayId === undefined ? {} : { displayId: item.displayId };
+  if (linked && state === "closed") return [{ ref, data: { ...address, title, state } }];
   const data = {
+    ...address,
     title,
     state,
     author: item.author,

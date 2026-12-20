@@ -80,7 +80,7 @@ export BRAID_ADMIN_TOKEN
 
 ## 接通 GitHub
 
-在目标仓库安装专用 GitHub App。读取上下文需要仓库内容、Issue 和 PR 的读权限。按实际需要再授予对应写权限。Issue 回复需要 Issues 写，评审需要 Pull requests 写，提交代码需要 Contents 写。节点检出用的临时令牌只读单个仓库的内容。服务通过 GitHub API 主动读取，不需要公网入口或 webhook。
+在目标仓库安装专用 GitHub App。读取上下文需要仓库内容、Issue 和 PR 的读权限。按实际需要再授予对应写权限。Issue 回复需要 Issues 写，PR 评论和评审需要 Pull requests 写，提交代码需要 Contents 写。节点检出用的临时令牌只读单个仓库的内容。服务通过 GitHub API 主动读取，不需要公网入口或 webhook。
 
 在只允许运维人员访问的服务账户下设置以下环境变量。两个令牌应分别随机生成。管理令牌只给管理员。工作令牌只在受信节点和控制端之间共享。
 
@@ -134,7 +134,7 @@ Web 的运行状态区域与下面的命令使用同一接口。点击「刷新�
 | `braid status` | 输出同步错误、节点状态、配置版本、尝试次数、回复和回执 |
 | `braid drain local` / `braid enable local` | 停接新工作或恢复，不会杀掉当前执行 |
 | `braid stop 12` | 撤销待执行或运行中任务的发布资格。等待节点确认后结束 |
-| `braid retry 12` | 仅重试发布前失败的任务。仍要通过有效性检查 |
+| `braid retry 12` | 重试发布前失败或 GitHub 明确拒绝的任务，重试时重新检查有效性 |
 | `braid check 12` | 发布结果不确定时，用 App 身份及此轮唯一标识回读，不重发 |
 | `braid dismiss 12` | 人工核对远端后关闭不确定记录，避免阻塞后续工作 |
 | `braid release 12` | 确认失联进程已退出并保全工作区后解除写任务阻塞 |

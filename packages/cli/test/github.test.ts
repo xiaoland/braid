@@ -100,7 +100,13 @@ it("keeps the PR head and direct issue but omits hidden discussions and unpublis
     target("demo/api#9"),
   );
   expect(snapshot).toMatchObject({ kind: "pull_request", state: "draft", head: "h", base: "b" });
-  const { text } = await buildContext(snapshot, { maxBytes: 16384 });
+  const { text, sections } = await buildContext(snapshot, { maxBytes: 16384 });
+  expect(
+    sections.filter((s) => s.ref.length === 4).map((s) => [s.ref[2], s.ref[3], s.data.displayId]),
+  ).toEqual([
+    ["issue", "I", "demo/api#7"],
+    ["pull_request", "P", "demo/api#9"],
+  ]);
   expect(text).toContain("方案 A");
   expect(text).toContain("review result");
   expect(text).toContain("line comment");

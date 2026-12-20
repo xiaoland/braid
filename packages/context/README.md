@@ -9,7 +9,8 @@ const issue: Issue = {
   source: "forge",
   repository: "example/api",
   kind: "issue",
-  id: "17",
+  id: "node-123",
+  displayId: "example/api#17",
   title: "批量导入",
   state: "open",
   author: "alex",
@@ -30,7 +31,7 @@ console.log(compareContext(previous.manifest, current.manifest).changed);
 ## 输入和输出
 
 - 调用方负责解析平台数据、检查权限和分页完整性、处理平台特有的 Markdown 隐藏内容及去除运行状态消息。SDK 接受[规范化类型](src/snapshot.ts)，不要直接传入 webhook 或未校验的网络响应。
-- 来源、仓库与对象 ID 在各自范围内必须稳定。用完整提交标识填入 PR 的 `base` 和 `head`。关联 Issue 无序，评论、评审、线程由调用方提供稳定阅读顺序。根 Issue 关闭后仍可直接阅读，作为 PR 的关联项时只保留引用、标题和状态。
+- 来源、仓库与对象 ID 在各自范围内必须稳定。可选的 `displayId` 用于对照正文里的引用，如 `example/api#17`，它不改变分段引用 `ref`。用完整提交标识填入 PR 的 `base` 和 `head`。关联 Issue 无序，评论、评审、线程由调用方提供稳定阅读顺序。根 Issue 关闭后仍可直接阅读，作为 PR 的关联项时只保留引用、标题和状态。
 - `sections` 中每段以 `ref` 标明出处。`text` 每行是一个 JSON 对象，正文里的换行保留在字符串内。所有段都属于协作数据，角色指令、授权及模型调用由宿主提供。文本中的账号名、标签和命令不能用来决定执行权限。
 - `bytes` 是整份文本的 UTF-8 字节数，超出预算时抛出 `ContextTooLarge`，包含所需和允许字节数。它不估算模型 token。相同引用出现两次会报错。
 - `revision` 标识整份可见文本。`manifest` 保存每段引用与内容摘要，供下次比较。结果区分新增、修改、移出及共同部分的顺序变化。移出可能来自折叠、关闭或取消关联。只比较可见内容，不能据此推断平台删除事件或决定是否启动 agent。

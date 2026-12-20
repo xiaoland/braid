@@ -4,7 +4,7 @@ import { target } from "./github.ts";
 import { z } from "zod";
 import { resolveEvent, type Configuration, type Agent } from "./config.ts";
 import { identity, type Intent } from "./source.ts";
-import { outcome, type Platform, type Material } from "./platform.ts";
+import { GitHubRejected, outcome, type Platform, type Material } from "./platform.ts";
 
 const name = z.string().regex(/^[a-zA-Z0-9][\w.-]{0,63}$/);
 const lease = z.strictObject({ id: z.int(), lease: z.uuid() });
@@ -318,8 +318,9 @@ export function fleet(
       try {
         const url = await platform.publish(i, marker, input.result);
         settle(pending, "completed", "", url);
-      } catch {
-        settle(pending, "uncertain", "未确认写回结果。请核对回执，禁止直接重发。");
+      } catch (error) {
+        if (error instanceof GitHubRejected) settle(pending, "failed", reason(error));
+        else settle(pending, "uncertain", "未确认写回结果。请核对回执，禁止直接重发。");
       }
     }
     return true;

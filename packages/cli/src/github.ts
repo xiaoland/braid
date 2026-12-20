@@ -164,6 +164,7 @@ async function common(query: Query, row: z.infer<typeof issue> | z.infer<typeof 
     source: "github.com",
     repository: row.repository.nameWithOwner,
     id: row.id,
+    displayId: row.repository.nameWithOwner + "#" + row.number,
     title: row.title,
     body: row.bodyText,
     author: row.author?.login ?? null,

@@ -38,6 +38,16 @@ export interface Platform {
   receipt(intent: Intent, marker: string, commit: boolean): Promise<string | null>;
 }
 
+export class GitHubRejected extends Error {}
+
+export function writePermission(event: Intent["event"], hasFiles: boolean) {
+  if (hasFiles) {
+    if (event !== "pull_request_assigned") throw new Error("当前角色无分支写权限");
+    return "contents";
+  }
+  return event === "issue_assigned" ? "issues" : "pull_requests";
+}
+
 async function request(
   token: string,
   path: string,
@@ -55,7 +65,11 @@ async function request(
     redirect: "error",
     signal: AbortSignal.timeout(30000),
   });
-  if (!result.ok) throw new Error("GitHub HTTP " + result.status + " · " + path.split("?")[0]);
+  if (!result.ok) {
+    const message = "GitHub HTTP " + result.status + " · " + path.split("?")[0];
+    if ([400, 401, 403, 404, 422].includes(result.status)) throw new GitHubRejected(message);
+    throw new Error(message);
+  }
   return result;
 }
 
@@ -153,17 +167,9 @@ export function githubApp(id: string, keyFile: string): Platform {
       };
     },
     async publish(i, marker, result) {
-      const token = await access(
-        i.repository,
-        result.files.length
-          ? "contents"
-          : i.event === "review_requested"
-            ? "pull_requests"
-            : "issues",
-      );
+      const token = await access(i.repository, writePermission(i.event, result.files.length > 0));
       const body = result.text + "\n\n" + marker;
       if (result.files.length) {
-        if (i.event !== "pull_request_assigned") throw new Error("当前角色无分支写权限");
         const fileChanges = {
           additions: result.files.flatMap((f) =>
             f.kind === "write" ? [{ path: f.path, contents: f.contents }] : [],

@@ -84,7 +84,7 @@ export async function generate(work: Work, cwd: string, home: string, signal: Ab
     signal.throwIfAborted();
     const response = await promptAndWait(
       session,
-      "GitHub " + i.repository + "#" + i.number + "\n" + work.text,
+      "GitHub " + (i.head ? "PR " : "Issue ") + i.repository + "#" + i.number + "\n" + work.text,
       { signal, timeoutMs: 1800000 },
     );
     if (response.kind !== "ended" || response.outcome.kind !== "completed")
@@ -147,7 +147,11 @@ export async function runWorker(
           : [];
       const result = outcome.parse({ text, files });
       const accepted = await send<boolean>({ action: "finish", id, lease, result });
-      console.log("任务", id, accepted ? "已提交" : "结果已过期");
+      console.log(
+        "任务",
+        id,
+        accepted ? "结果已交给控制端，写回状态见 braid status" : "结果未被采用",
+      );
     } catch (error) {
       const reason = signal.aborted
         ? "节点停止"

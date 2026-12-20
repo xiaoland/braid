@@ -29,6 +29,8 @@ export interface Thread {
 }
 
 interface WorkItem extends Identity {
+  /** Human-readable address, when the source uses a different stable internal ID. */
+  readonly displayId?: string;
   readonly title: string;
   readonly body: string;
   readonly author: string | null;

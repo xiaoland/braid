@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { expect, it, vi } from "vite-plus/test";
 import { configuration } from "../src/config.ts";
 import { fleet, type Work } from "../src/fleet.ts";
-import { type Platform, fileChange } from "../src/platform.ts";
+import { type Platform, fileChange, GitHubRejected, writePermission } from "../src/platform.ts";
 import type { Intent } from "../src/source.ts";
 
 function fixture(event: Intent["event"] = "review_requested", publish = true) {
@@ -52,6 +52,19 @@ function fixture(event: Intent["event"] = "review_requested", publish = true) {
   return { queue, intent, db, config, platform, start, sync, claim, finish, job };
 }
 
+it("requests PR rights for PR comments and distinguishes a rejected write from a lost reply", async () => {
+  expect(writePermission("pull_request_assigned", false)).toBe("pull_requests");
+  expect(writePermission("review_requested", false)).toBe("pull_requests");
+  expect(writePermission("issue_assigned", false)).toBe("issues");
+  expect(writePermission("pull_request_assigned", true)).toBe("contents");
+  expect(() => writePermission("review_requested", true)).toThrow();
+  const { db, sync, claim, finish, platform, job } = fixture("pull_request_assigned");
+  platform.publish.mockRejectedValueOnce(new GitHubRejected("GitHub HTTP 403"));
+  await sync();
+  await finish((await claim())!);
+  expect(job()).toMatchObject({ state: "failed", note: "GitHub HTTP 403" });
+  db.close();
+});
 it("persists the scan cursor, deduplicates repeated delivery and fences competing claims and results", async () => {
   const { queue, start, platform, job, claim, finish, db } = fixture();
   await queue.scan();
