@@ -75,26 +75,9 @@ const change = compareContext(previous.manifest, current.manifest)
 
 ## 让新增仓库的成本接近一次绑定
 
-以下是操作员希望看到的配置关系，名称仅作示例。Web 与 CLI 都能预览最终选择及其来源。
+已确认由服务保存配置和版本。Web 与 CLI 使用同一管理接口，均可编辑、导入和导出 JSON 声明。实际格式见[使用说明](../../packages/README.md)和[配置定义](../../packages/cli/src/config.ts)。每次应用都以当前版本为前提，同一旧版本的并发写入只能成功一次。关闭浏览器不会停止服务。
 
-```yaml
-agents:
-  reviewer:
-    runtime: codex
-    model: example-model
-    instructions: review.md
-bindings:
-  - repository: example/api
-    on: review_requested
-    target: example/reviewers
-    agent: reviewer
-workers:
-  laptop:
-    capacity: 2
-    runtimes: [codex]
-```
-
-agent 定义保存模型、角色说明和需要的能力。绑定声明仓库、可接受的来源、目标、事件与允许动作，示例省略身份授权，默认无权执行。本机提供可用 runtime、凭据引用、工作区根路径及容量。向另一仓库开放同一 reviewer 只新增绑定。多个规则争抢同一目标时，预览指出冲突，不靠列表顺序选中。
+agent 定义保存运行时、模型和角色说明。绑定声明仓库、事件、目标、允许发起的用户和启用状态。多个绑定可复用同一个 reviewer。同一仓库、事件和目标只允许一条绑定，避免配置顺序影响结果。预览只回答给定输入会匹配谁。正式接入事件时还要核验身份、指派、版本和允许的动作。凭据、工作区根路径与容量由节点本地提供。
 
 管理端应能依次完成连接仓库、选 agent、预览一次具体事件会选谁、应用配置、查看生效版本、暂停接单、查看执行和请求停止。错误定位到缺失的配置或节点能力。修改生成新版本，执行中的任务记录已解析版本。取消授权立即阻断写回。CLI 支持结构化输出。管理端不承担模型对话、流程设计或 Issue 编辑器的职责。
 
@@ -102,7 +85,7 @@ agent 定义保存模型、角色说明和需要的能力。绑定声明仓库�
 
 按目标系统和架构构建一个可直接运行的 `braid`。用 [Vite+ 的 vp pack](https://viteplus.dev/guide/pack#standalone-executables) 将应用与依赖打包，再通过 [Node SEA](https://nodejs.org/api/single-executable-applications.html) 嵌入运行时。用户无需安装 Node 或包管理器。管理台使用浏览器，静态资源随服务分发。节点上的 Codex 等 agent 程序、仓库和凭据由部署者提供。
 
-当前已有 macOS arm64 的只读 CLI。Vite+ 的可执行文件构建选项仍处于实验阶段，升级后要在没有 Node 和依赖目录的环境复测。Vercel Labs 的 [scriptc](https://github.com/vercel-labs/scriptc) 可以显著缩小文件，但本次运行真实 OAR 安装探测失败，见[验证记录](evidence.md)。
+当前 macOS arm64 文件已包含 CLI、本机配置服务和管理台资源。Vite+ 的可执行文件构建选项仍处于实验阶段，升级后要在没有 Node 和依赖目录的环境复测。Vercel Labs 的 [scriptc](https://github.com/vercel-labs/scriptc) 可以显著缩小文件，但本次运行真实 OAR 安装探测失败，见[验证记录](evidence.md)。
 
 ## Fleet 的最小承诺
 

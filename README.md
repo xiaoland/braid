@@ -21,7 +21,7 @@
   <a href="#documentation">Documentation</a>
 </p>
 
-> [TypeScript 预览版](packages/README.md) 已支持单文件 CLI 和独立 Context SDK。下文仍描述当前 Rust 版本。
+> [TypeScript 预览版](packages/README.md) 已支持单文件 CLI、本机 Web 管理台和独立 Context SDK。下文仍描述当前 Rust 版本。
 
 ## Why Braid
 

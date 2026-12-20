@@ -6,7 +6,7 @@
   "scripts": {
     "check": "vp check && tsc --noEmit",
     "test": "vp test run",
-    "build": "vp pack"
+    "build": "vp build && vp pack"
   },
   "dependencies": {
     "@botiverse/oar": "0.155.4",

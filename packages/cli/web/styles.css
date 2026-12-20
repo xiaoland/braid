@@ -1,0 +1,295 @@
+:root {
+  color-scheme: light;
+  --ink: #202a29;
+  --muted: #566863;
+  --line: #dce3df;
+  --paper: #f6f8f5;
+  --accent: #126b54;
+  --danger: #a53531;
+  --warm: #edf2eb;
+  font:
+    14px/1.55 system-ui,
+    -apple-system,
+    "PingFang SC",
+    sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+  font-variant-numeric: tabular-nums;
+  scrollbar-color: #8aa59c var(--paper);
+}
+* {
+  box-sizing: border-box;
+}
+body,
+h1,
+h2,
+p {
+  margin: 0;
+}
+[hidden] {
+  display: none !important;
+}
+button,
+input,
+select,
+textarea {
+  min-width: 0;
+  color: inherit;
+  font: inherit;
+  border: 1px solid #cdd7d1;
+  background: white;
+  border-radius: 7px;
+  min-height: 40px;
+  padding: 8px 12px;
+  caret-color: var(--accent);
+}
+input,
+select,
+textarea {
+  display: block;
+  width: 100%;
+  color: var(--ink);
+  font-size: 14px;
+}
+input::placeholder,
+textarea::placeholder {
+  color: #60736c;
+}
+textarea {
+  resize: vertical;
+}
+button,
+select {
+  cursor: pointer;
+}
+::selection {
+  background: #cae9dc;
+}
+button:hover,
+select:hover {
+  border-color: var(--accent);
+}
+:focus-visible {
+  outline: 2px solid #3b9278;
+  outline-offset: 3px;
+}
+header,
+main {
+  width: min(1024px, 92%);
+  margin: auto;
+}
+main {
+  padding: 30px 0 56px;
+}
+header,
+.brand,
+.bar,
+.actions,
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+header,
+.bar,
+.row {
+  justify-content: space-between;
+}
+header {
+  padding: 20px 0;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 13px;
+}
+.brand {
+  font-weight: 680;
+  color: var(--ink);
+  font-size: 21px;
+  letter-spacing: -0.5px;
+  gap: 9px;
+}
+h1 {
+  font-size: 28px;
+  letter-spacing: -0.7px;
+  font-weight: 600;
+}
+h2 {
+  font-size: 17px;
+  font-weight: 600;
+}
+p,
+.meta,
+.row small {
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+p {
+  margin-top: 6px;
+}
+.editor,
+#login {
+  border-radius: 12px;
+  overflow: hidden;
+  background: white;
+  border: 1px solid var(--line);
+}
+#login {
+  max-width: 418px;
+  margin: 6vh auto 0;
+  padding: 32px;
+}
+#login:not([hidden]) + #status {
+  max-width: 418px;
+  margin: 16px auto;
+}
+#login button {
+  width: 100%;
+  margin-top: 22px;
+}
+#login h1 {
+  font-size: 22px;
+}
+.editor {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr;
+}
+aside,
+#binding,
+section {
+  padding: 24px 28px;
+  min-width: 0;
+}
+aside {
+  background: #eff5ef;
+  border-left: 1px solid var(--line);
+}
+label {
+  display: grid;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 13px;
+  margin-top: 15px;
+  min-width: 0;
+}
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+section > label:first-child {
+  margin-top: 0;
+}
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: white;
+  font-weight: 520;
+}
+button.primary:hover {
+  background: #0c5c46;
+}
+button:disabled {
+  cursor: not-allowed;
+  color: var(--muted);
+  background: var(--warm);
+  border-color: var(--line);
+}
+form .actions,
+aside button {
+  margin-top: 20px;
+}
+.list {
+  margin: 16px 0 20px;
+  border-top: 1px solid var(--line);
+}
+.row {
+  border-bottom: 1px solid var(--line);
+  padding: 12px 2px;
+  overflow-wrap: anywhere;
+}
+.row strong {
+  font-weight: 600;
+}
+.row small {
+  display: block;
+}
+.bar button,
+.row button {
+  padding: 6px 11px;
+  font-size: 13px;
+  min-height: 34px;
+}
+.group {
+  margin-top: 34px;
+}
+output {
+  display: block;
+  overflow-wrap: anywhere;
+  color: var(--accent);
+  font-weight: 550;
+}
+output:empty {
+  display: none;
+}
+#status {
+  position: sticky;
+  top: 8px;
+  background: var(--warm);
+  padding: 12px 16px;
+  margin-bottom: 16px;
+  border-radius: 8px;
+}
+#result {
+  margin-top: 24px;
+  border-top: 1px solid #ccdcd2;
+  padding-top: 14px;
+}
+.error {
+  color: var(--danger);
+}
+#status.error {
+  background: #fbecea;
+}
+@media (max-width: 760px) {
+  .editor {
+    grid-template-columns: 1fr;
+  }
+  aside {
+    border: 0;
+    border-top: 1px solid var(--line);
+  }
+  section,
+  aside,
+  #binding {
+    padding: 20px;
+  }
+  section + section {
+    padding-top: 0;
+  }
+  h1 {
+    font-size: 24px;
+  }
+  header {
+    padding: 14px 0;
+  }
+  main {
+    padding-top: 20px;
+  }
+}
+@media (max-width: 460px) {
+  .pair {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .actions {
+    gap: 6px;
+  }
+  #login {
+    padding: 22px;
+  }
+  .brand {
+    font-size: 18px;
+  }
+}

@@ -62,6 +62,17 @@ console.log(JSON.stringify(result));
 if (result?.kind !== "available") process.exitCode = 1;
 ```
 
+## 本机管理验收
+
+在没有项目依赖和 Node 命令的目录中启动同一个 macOS arm64 文件，使用临时数据目录、测试令牌和独立的 Helium 浏览器配置。只监听 127.0.0.1。
+
+- Web 创建 reviewer 和第一个仓库绑定，CLI 追加第二个仓库。旧页面再保存收到版本冲突。两个仓库仍只引用同一个 agent。
+- 用允许名单内外的模拟发起人检查匹配，用重复规则确认冲突。Web 暂停后，CLI 预览同一条请求得到拒绝。重新启用后恢复匹配。
+- Web 导出与 CLI 同一版本的 JSON 逐字节相同。通过 Web 导入更改后的模型名，服务重启后仍读到 v6 和新模型，历史 v2 与先前导出内容一致。320、390、768、1280 像素视口下检查控件溢出和页面宽度。
+- [管理服务测试](../../packages/cli/test/control.test.ts)验证凭据、跨来源请求、大小限制、无效声明、预览不落库、并发保存冲突和重启。连同 SDK 及 GitHub 适配器共 15 项本地测试。
+
+以上只验证配置和模拟匹配。测试事件由本地提供，不证明 GitHub 授权、真实 webhook 投递、OAR 会话、写回或节点接管。管理令牌和 GitHub 凭据相互独立，声明文件中不设计凭据字段。
+
 ## 会改变方案的上游约束
 
 - [GitHub 的评审请求](https://docs.github.com/en/rest/pulls/review-requests)提供当前请求列表，[GraphQL 的 ReviewRequestedEvent](https://docs.github.com/en/graphql/reference/pulls#reviewrequestedevent)有独立事件 ID。当前列表不足以识别同一提交的撤回重请。[失败的 webhook 不会自动重投](https://docs.github.com/en/webhooks/using-webhooks/handling-failed-webhook-deliveries)，需要设计补偿路径。

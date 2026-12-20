@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Braid · 配置管理</title>
+    <link rel="stylesheet" href="/web/styles.css" />
+    <script type="module" src="/web/main.ts"></script>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <img
+          src="../../docs/assets/logo/png/braid-color-on-badge/braid-color-on-badge-64.png"
+          alt=""
+          height="32"
+          width="32"
+        />Braid
+      </div>
+      <span id="version">本机管理台</span>
+    </header>
+    <main>
+      <form id="login">
+        <h1>连接管理服务</h1>
+        <label
+          >管理令牌<input
+            id="token"
+            type="password"
+            placeholder="BRAID_ADMIN_TOKEN"
+            required
+            autocomplete="off"
+        /></label>
+        <p>使用启动服务时的令牌。关闭页面后需重新输入。</p>
+        <button class="primary">连接</button>
+      </form>
+      <output id="status" role="status"></output>
+      <div id="console" hidden>
+        <div class="bar">
+          <h1>仓库绑定</h1>
+          <div class="actions">
+            <button id="reload">重新读取</button>
+            <button id="import">导入 JSON</button
+            ><input type="file" id="file" hidden accept=".json" />
+            <button id="export">导出 JSON</button>
+          </div>
+        </div>
+        <p>保存后立即更新配置。当前仅预览匹配，不会启动 agent 或写回 GitHub。</p>
+        <div id="bindings" class="list"></div>
+        <div class="editor">
+          <form id="binding" autocomplete="off">
+            <h2 id="binding-title">新增绑定</h2>
+            <label>GitHub 仓库<input id="repository" placeholder="example/web" required /></label>
+            <div class="pair">
+              <label
+                >事件<select id="event">
+                  <option value="review_requested">PR 评审请求</option>
+                  <option value="issue_assigned">Issue 指派</option>
+                  <option value="pull_request_assigned">PR 指派</option>
+                </select></label
+              >
+              <label
+                >目标用户或团队<input id="target" placeholder="example/reviewers" required
+              /></label>
+            </div>
+            <label>处理请求的 agent<select id="agent" required></select></label>
+            <label
+              >允许发起的用户，多个用逗号分隔<input
+                id="allow"
+                placeholder="planner, maintainer"
+                required
+            /></label>
+            <div class="actions">
+              <button class="primary" id="bind">保存绑定</button
+              ><button type="button" id="cancel-binding">清空</button>
+            </div>
+          </form>
+          <aside>
+            <h2>匹配预览</h2>
+            <p>模拟左侧绑定生效后的事件。其他绑定也参与冲突检查。</p>
+            <label>模拟发起人<input id="actor" placeholder="planner" /></label>
+            <button id="preview">检查匹配</button>
+            <output id="result" role="status"></output>
+          </aside>
+        </div>
+        <h2 class="group">Agent 定义</h2>
+        <div id="agents" class="list"></div>
+        <form class="editor" id="definition" autocomplete="off">
+          <section>
+            <h2 id="agent-title">新增 agent</h2>
+            <label>名称<input id="name" placeholder="reviewer" required /></label>
+            <div class="pair">
+              <label
+                >运行时<select id="runtime">
+                  <option value="codex">Codex</option>
+                  <option value="pi">Pi</option>
+                </select></label
+              >
+              <label>模型（可选）<input id="model" placeholder="运行时默认" /></label>
+            </div>
+          </section>
+          <section>
+            <label
+              >角色说明<textarea
+                id="instructions"
+                placeholder="评审变更，指出影响正确性的缺陷。请勿填写凭据。"
+                rows="5"
+                required
+              ></textarea>
+            </label>
+            <div class="actions">
+              <button class="primary">保存 agent</button
+              ><button id="cancel-agent" type="button">清空</button>
+            </div>
+          </section>
+        </form>
+      </div>
+    </main>
+  </body>
+</html>
