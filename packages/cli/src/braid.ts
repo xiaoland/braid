@@ -8,6 +8,7 @@ import { buildContext } from "@braid/context";
 import { github, readSnapshot, target } from "./github.ts";
 import { controlServer, host } from "./control.ts";
 import { controlClient } from "./client.ts";
+import { reviewRequests } from "./reviews.ts";
 
 const usage = `Braid · GitHub 工作记忆和配置管理
 
@@ -17,11 +18,13 @@ const usage = `Braid · GitHub 工作记忆和配置管理
   braid config [版本号] [--port 7341]
   braid apply <配置.json> [--port 7341]
   braid preview <事件.json> [--config <配置.json>] [--port 7341]
+  braid reviews owner/repo#123 [--port 7341]
 
 context  只读获取 Issue 或 PR 上下文。使用 GH_TOKEN、GITHUB_TOKEN 或 gh 的登录凭据。
 doctor   通过 OAR 探测本机 Codex 安装，不调用模型。
 serve    启动本机管理台。管理命令使用 BRAID_ADMIN_TOKEN。
-config   导出当前配置。apply 按版本应用配置。preview 仅模拟匹配。`;
+config   导出当前配置。apply 按版本应用配置。preview 仅模拟匹配。
+reviews  按生效配置预览 GitHub 上待处理的评审请求，不接单或发布评审。`;
 
 function file(path: string): unknown {
   return JSON.parse(readFileSync(path, "utf8"));
@@ -62,6 +65,11 @@ async function manage(command: string, args: string[]) {
     if (name !== undefined && (!/^\d+$/.test(name) || !Number.isSafeInteger(Number(name))))
       throw new Error(usage);
     answer = await client.read(name === undefined ? undefined : Number(name));
+  } else if (command === "reviews") {
+    if (!name) throw new Error(usage);
+    const location = target(name);
+    const config = await client.read();
+    answer = await reviewRequests(github(githubToken()), location, config);
   } else {
     if (!name) throw new Error(usage);
     answer =
@@ -95,7 +103,8 @@ async function main() {
     console.log(usage);
     return;
   }
-  if (["serve", "config", "apply", "preview"].includes(command)) return manage(command, args);
+  if (["serve", "config", "apply", "preview", "reviews"].includes(command))
+    return manage(command, args);
   if (command === "doctor" && args.length === 0) {
     const installation = await codexRuntime.installation?.();
     if (installation?.kind !== "available") process.exitCode = 1;

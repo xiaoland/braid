@@ -38,6 +38,7 @@ export BRAID_ADMIN_TOKEN
 ./braid apply config.json
 ./braid preview event.json
 ./braid config 0
+./braid reviews 'xiaoland/braid#65'
 ```
 
 例如全新服务可将下列内容写入 `config.json`。已有配置时应先导出当前版本，在该文件上修改。每次应用都完整替换配置，版本号由服务递增。历史版本仍可通过 `braid config <版本号>` 导出。发生冲突时先读取最新版再合并修改。
@@ -72,6 +73,10 @@ export BRAID_ADMIN_TOKEN
 ```
 
 服务在专用目录的 `braid-control.sqlite3` 中保存每次配置快照。角色说明和导出文件均为明文，不要填入密钥。管理 API 的 JSON 请求上限为 1 MiB。匹配预览接受 `issue_assigned`、`pull_request_assigned` 和 `review_requested`，只有评审请求可指定团队。Codex 和 Pi 只是可选的运行时名称。模拟输入不证明真实身份或运行时可用性，匹配成功不会接收 webhook、启动会话或发布评审。
+
+## 检查真实 PR 上的评审请求
+
+`braid reviews 'owner/repo#123'` 同时需要本机管理服务和 GitHub 读取权限。命令先取当前配置，再查询 GitHub 上仍有效的请求。它以用户或团队的节点 ID 关联最近 100 条请求和撤回记录，输出配置版本、PR 的 base 和 head、请求及事件标识和匹配结果。仓库和登录名用于绑定预览。请求已撤回时不会根据历史事件重新创建。当前请求超过 100 条会报错，无法判断最近一次发起人时不匹配。读取结束后的变化不会自动更新，结果仅供检查。
 
 ## 从源码构建
 

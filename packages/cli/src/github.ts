@@ -65,7 +65,7 @@ function connection<T>(field: string, selection: string, node: z.ZodType<T>, siz
   };
 }
 
-function parse<T>(response: unknown, schema: z.ZodType<T>): T {
+export function parse<T>(response: unknown, schema: z.ZodType<T>): T {
   const result = z
     .object({ errors: z.array(z.unknown()).max(0).optional(), data: schema })
     .safeParse(response);
