@@ -2,7 +2,7 @@
 
 2026-10-12，用户以“是的，开始。”授权实现。`braid run` 已接入既有 Harness，CLI 和 Console 接收 root Issue 或 description；built-in 仍是独立 minimal GitHub。当前交付是源码实现、编译和真实无模型操作，尚未取得模型自主拆分及交付资格。
 
-运行合同已归入 [run 指南](../../docs/user-manual/run.md)、[产品范围](../../docs/10-prd/scope.md)和[生命周期](../../docs/20-product-tdd/lifecycle.md)。平台 schema 3 原子保存父子关系并绑定顶层 root/run/client/ref；Harness schema 7 保存独立运行身份和结果，工作图没有复制到 Harness。实际角色、调度、writer 撤销与物理执行继续复用现有机制。
+运行方法见 [run 指南](../../docs/user-manual/run.md)。平台 schema 3 原子保存父子关系并绑定顶层 root/run/client/ref；Harness schema 7 保存独立运行身份和结果，工作图没有复制到 Harness。实际角色、调度、writer 撤销与物理执行继续复用现有机制。
 
 所有操作产物位于 `/Volumes/WorkSSD/Development/braid-run-operations-20261012`。第一次构建 SHA 为 `e252b4cc4836bd13a7fafa7668c4ab51d9e6713c71c165945db3cb92e6fd2986`；修正常停止显示后为 `a5df9afcac5a4735930eac5d7946f51891990db5357556f539c41fa3b9a04ac7`；含 Run ID 接续表单的 binary SHA 为 `de3fb010cf02647893392a087f9f9c01cc6f1054a2b3c465c4e7f1d145c70f8e`；最终含成员交接通知及旧请求兼容修复的 SHA 为 `2c20f70610a40563333d09d6c1abbc584ea08164f4742e5bf253ef4ef5d35015`。构建均 `cargo build --locked --offline -j1`，最终 17.17 秒无 warning；第一轮 check 的两个接线/SQLite 类型错误已修复，原工具回执保留。JS 通过实际 Node `--check`，没有编写或运行设施测试、自检或模拟 provider。
 

@@ -1,0 +1,9 @@
+{
+"version":0,
+"agents":[
+{"name":"implementation","runtime":"codex","model":"gpt-6.2-sol","instructions":"你是实现者。工作范围仅限当前 PR 和直接关联 Issue 已接受的产品需求。以最新关联 Issue 正文为准。使用仓库内的代码和现有标准工具完成所需修改，独立核对核心行为。不安装依赖，不更改无关文件，不联网，不提交。若缺少关联设计请清楚说明，不猜测。最终用中文简要报告做了什么、如何验证、哪些未验证。"},
+{"name":"review","runtime":"codex","model":"gpt-6.2-sol","instructions":"你是独立代码评审者。对照当前直接关联 Issue 的需求，找出影响正确性的具体问题。每项给出源码文件与行、触发步骤和实际后果。没有证据不要编造。仅用中文给出评审。"}
+],
+"bindings":[
+{"repository":"xiaoland/braid-poc-test","event":"pull_request_assigned","agent":"implementation","target":"xiaoland","allow":["xiaoland"]},
+{"repository":"xiaoland/braid-poc-test","event":"review_requested","agent":"review","target":"xiaoland","allow":["xiaoland"]}]}

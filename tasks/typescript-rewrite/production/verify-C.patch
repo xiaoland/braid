@@ -1,0 +1,17 @@
+--- verify.py
++++ verify-C.py
+@@ -36,3 +36,3 @@
+     bid=b["id"]
+-    op("persistent-order",["list"],lambda v:ids(v)==[aid,bid] and fields(v[0],title,body),nochange=True)
++    op("persistent-order",["list"],lambda v:ids(v)==[bid,aid] and fields(v[1],title,body),nochange=True)
+     same=op("duplicate",["add",title,"重复"],lambda x:fields(x,title,"重复") and x['id'] not in [aid,bid],error=phase=="A")
+@@ -41,3 +41,3 @@
+     op("archive-twice",["archive",aid],lambda x:fields(x,title,body,True) and x["id"]==aid,nochange=True)
+-    op("active-only",["list"],lambda v:ids(v)==[bid]+extras,nochange=True)
++    op("active-only",["list"],lambda v:ids(v)==extras+[bid],nochange=True)
+     c=op("reuse",["add",title,"交班"],lambda x:fields(x,title,"交班") and x["id"] not in [aid,bid]+extras)
+@@ -45,3 +45,3 @@
+     op("unknown-id",["archive","no-such-record"],None,error=True)
+-    op("still-intact",["list"],lambda v:ids(v)==[bid]+extras+[cid],nochange=True)
++    op("still-intact",["list"],lambda v:ids(v)==[cid]+extras+[bid],nochange=True)
+     saved=store.read_bytes()

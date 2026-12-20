@@ -1,3 +1,21 @@
 {
-  "schema_version": 5
+  "schema_version": 6,
+  "tasks": {
+    "check": {
+      "audience": "agent",
+      "argv": ["pnpm", "--dir", "packages", "run", "check"]
+    },
+    "test": {
+      "audience": "agent",
+      "argv": ["pnpm", "--dir", "packages", "run", "test"]
+    },
+    "build": {
+      "audience": "agent",
+      "argv": ["pnpm", "--dir", "packages", "run", "build"]
+    },
+    "package": {
+      "audience": "agent",
+      "argv": ["bash", "scripts/package.sh"]
+    }
+  }
 }

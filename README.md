@@ -1,150 +1,56 @@
 <p align="center">
-  <img src="docs/assets/logo/png/braid-color-on-badge/braid-color-on-badge-128.png" alt="Braid logo" width="96" height="96">
+  <img src="docs/assets/logo/png/braid-color-on-badge/braid-color-on-badge-128.png" alt="Braid" width="96" height="96">
 </p>
 
-<h1 align="center">Braid</h1>
+# Braid
 
-<p align="center">
-  <strong>Context that follows the work, not the chat history.</strong>
-</p>
+Braid 让项目的 agent 从一条 GitHub Issue 开始开发功能。开发者写下需求，指派给已绑定的项目 agent。普通 GitHub App 无法被直接指派时，在评论开头点名 `@braid` 即可。Braid 读取当前讨论和代码，调研、实现并验证，有改动就交付草稿 PR。开发者可以在 PR 上直接要求改稿，也可以单独请求评审。
 
-<p align="center">
-  Braid gives local coding agents a different way to work on long-running software tasks:<br>
-  build their context from the <em>current</em> state of Issues and pull requests on GitHub or the built-in platform,<br>
-  instead of treating an ever-growing conversation as the project's memory.
-</p>
+Issue 和 PR 保存工作记忆。每次获准的请求只启动一轮工作。开发者可以亲自发起，也可以让自己的 personal agent 帮忙管理多个项目和会话。两者都无需预建分支、准备 PR 或保管运行时会话。
 
-<p align="center">
-  <a href="#why-braid">Why Braid</a> ·
-  <a href="#how-it-works">How it works</a> ·
-  <a href="#get-started">Get started</a> ·
-  <a href="#documentation">Documentation</a>
-</p>
+| 触发条件 | 输入 | 允许写回 |
+| --- | --- | --- |
+| 指派 Issue，绑定开启开发 | 当前 Issue、基线代码，续办时包括原 PR、评审和线程 | 创建开发分支、提交并开草稿 PR，后续更新同一 PR。无改动时只回复 |
+| 指派 Issue，仅讨论（默认） | 当前 Issue 和可见讨论 | Issue 评论 |
+| 指派 PR | PR、直接关联 Issue、评审、线程和独立检出的代码 | 同仓库 PR 分支上的一次提交，或无改动时的评论 |
+| 请求用户或团队评审 | 固定 base 和 head 的差异、PR 及关联讨论 | 绑定到该提交的评论式评审 |
 
-## Why Braid
+这些是可以独立使用的 SDLC 操作。Braid 不创建下游任务、不批准或合并 PR。配置 [GitHub App 点名](packages/README.md#github-app-点名)后，允许名单内的人或独立机器人可以在 Issue 评论中发 `@braid 请实现上面的需求`，在 PR 评论中发 `@braid 请补上边界测试` 或 `@braid-review 请检查兼容性`。每次用一条新评论，开发者无需把自己设为经办人。普通评论、正文里的引用、推送和 Braid 自己的回复不会自动开启下一轮。
 
-A software task does not evolve like a chat transcript. Requirements are rewritten. Decisions are reversed. Reviews are resolved. Work continues across days, people, and agent sessions.
+## 开始使用
 
-A conventional, append-only agent conversation can retain both an old decision and the correction that superseded it. Compacting that transcript may reduce its size, but compaction alone does not establish which GitHub facts are currently authoritative.
-
-**Braid makes the current collaboration state the starting point for context.**
-
-![A comparison of append-only chat history and Braid's context rebuilt from current GitHub state](docs/assets/context-model.svg)
-
-When an Issue changes from decision **A** to **B**, a new Braid context reflects the current Issue description and visible discussion. Material changes to facts already in an agent's context can invalidate the old provider session, so subsequent work need not carry the superseded text forward.
-
-GitHub retains its normal history; **Braid changes what enters the agent's working context**.
-
-## How it works
-
-Braid connects a local coding agent to the collaboration surfaces developers already use:
-
-1. **Discuss in Issues.** An Issue holds the current problem, design, relevant metadata, and visible discussion. An Issue agent can participate and maintain that shared working state.
-2. **Implement in pull requests.** An implementation request can create a draft PR and a dedicated Git worktree. The PR agent works from the current PR and its associated Issues, rather than a frozen copy of the original request.
-3. **Rebuild when the work changes.** GitHub events bring changes to Braid's attention. Braid reads canonical GitHub state to build context; material edits can trigger session replacement while the task's code workspace remains available.
-
-The model has three deliberately different parts:
-
-| | Responsibility |
-| --- | --- |
-| **GitHub or built-in platform** | Shared, editable working memory: current requirements, decisions, discussion, and relationships. |
-| **Git worktree** | Durable task-local code and working files, preserved across compatible provider-session replacements. |
-| **Provider session** | Replaceable execution context used by the coding agent, not the authority for the task. |
-
-Braid is a local Rust application. It connects to GitHub through a GitHub App or to the built-in collaboration platform through its object API, and supports coding-agent providers through runtime adapters. It does not require a hosted Braid service.
-
-## Get started
-
-The current packaged installation targets **macOS on Apple Silicon**. You'll need authenticated [GitHub CLI (`gh`)](https://cli.github.com/), a repository where you can install a GitHub App, and credentials for your selected coding-agent provider. See the [setup guide](docs/user-manual/setup.md) for full prerequisites and Codex/Pi configuration.
-
-**1. Install Braid**
+解开适用于本机的发行包，直接运行其中的 `braid`。二进制内含 Node 运行时和 Web 管理台。只读命令用本机的 GitHub 凭据。
 
 ```sh
-brew install xiaoland/braid/braid
+./braid --help
+./braid context 'owner/repo#123' --json
+read -rs BRAID_ADMIN_TOKEN
+export BRAID_ADMIN_TOKEN
+./braid serve --data "$HOME/.braid-ts"
 ```
 
-**2. Set up your GitHub App and agent**
+在浏览器中打开 <http://127.0.0.1:7341>，输入刚才设置的随机令牌。新服务默认只管理配置。Web 与 CLI 共用同一份有版本的 agent 和仓库绑定。接通 GitHub 需要 GitHub App，执行任务需要至少一个装有 Codex 或 Pi 的工作节点。只有服务显式启用 `--publish` 才向 GitHub 写回。
 
-For example, using Pi with an explicitly selected LLM provider and an existing
-secret file when that model route needs one:
+完整的部署、配置示例和切换步骤见[操作手册](packages/README.md)。压缩包内可直接打开 `guide.md`。
+
+## 只需要组织上下文
+
+[`@braid/context`](packages/context/README.md) 是无运行时依赖的 TypeScript SDK。给它规范化的快照，就能得到确定性文本、来源清单、修订号和前后差异。任何平台适配器或 agent runtime 都可以独立使用。GitHub、OAR、SQLite、调度和权限判断在 [CLI 与服务](packages/cli/src) 中。
+
+## 从源码构建
+
+使用官方 Node.js 26.15.1 和 pnpm 11.20.0。TypeScript 7、Vite+、Oxlint、Oxfmt 和 OAR 版本锁在 `packages/`。在仓库根目录执行以下命令。
 
 ```sh
-braid setup owner/repository --adapter pi --model <MODEL> \
-  --llm-provider <PROVIDER_ID> --llm-base-url <PROVIDER_ENDPOINT> \
-  --llm-credential-kind api_key --llm-credential-file /absolute/path/to/secrets/<provider>.toml
+pnpm --dir packages install --ignore-scripts --frozen-lockfile
+pnpm --dir packages run check
+pnpm --dir packages run test
+scripts/package.sh
+./packages/cli/build/braid --help
 ```
 
-The setup guide documents the secret file format and permissions. Codex setups
-use the isolated Codex home instead and do not take LLM provider arguments.
+发行目标为 macOS arm64 与 Linux x64。单文件由 Vite+ 和 Node SEA 生成，包和 SHA-256 校验文件输出到 `dist/`。构建时使用依赖本机动态库的 Node 会把这些依赖带到产物中。
 
-Follow the printed GitHub App installation link, then check the instance and start the local runtime:
+## 从旧版切换
 
-```sh
-braid migrate apply --instance owner
-braid doctor --instance owner
-braid serve --instance owner --tunnel
-```
-
-The instance key defaults to the repository owner; replace `owner` with your chosen key if you configured one. `--tunnel` exposes the local webhook endpoint through a supervised temporary tunnel.
-
-**3. Start from a GitHub Issue**
-
-A repository maintainer can activate Braid by posting a visible, trusted `@braid` mention in an Issue. Ordinary GitHub Apps cannot be selected as native Issue assignees; assignment requires a separately provisioned GitHub Agent App. The [setup guide](docs/user-manual/setup.md#activating-braid-on-an-issue) explains this distinction.
-
-> [!NOTE]
-> Braid is an early-stage, local-first project. Review the [supported scope](docs/10-prd/scope.md) and [deployment guide](docs/40-deployment/README.md) before relying on it for unattended work.
-
-## 内建协作平台
-
-内建平台与 GitHub 是 Harness 的两种上游。平台独立持有仓库、Issue、PR、讨论
-和事件；Harness 单独接入并执行 Agent，不以 `local` 运行模式拥有协作对象。
-Web Console 属于整个 Braid，平台配置与 Harness 配置可分别装配。
-
-先声明平台，再声明 Harness；[内建平台指南](docs/user-manual/local.md)包含启动、
-对象操作、候选发布和旧 Local 数据迁移。
-
-```shell
-braid platform init --source /absolute/path/to/repository --config /absolute/path/to/platform.toml --name demo
-braid init --source /absolute/path/to/repository --config /absolute/path/to/harness/config.toml --name demo --endpoint http://127.0.0.1:18082 --adapter pi --executable /absolute/path/to/pi --model <MODEL> --llm-provider <PROVIDER_ID> --llm-base-url <PROVIDER_ENDPOINT> --llm-credential-kind api_key --llm-credential-file /absolute/path/to/user/secrets/<provider>.toml
-braid migrate apply --config /absolute/path/to/harness/config.toml
-braid console --platform-config /absolute/path/to/platform.toml --config /absolute/path/to/harness/config.toml --database /absolute/path/to/observations.sqlite3
-```
-
-## 本地 Web Console
-
-内置 Console 接收 OTLP HTTP/protobuf，持久保存 traces、logs、metrics 的原始证据，
-并提供浏览器可视化。Console 接入平台对象 API 和统一 Harness 控制接口，支持
-GitHub 或内建上游，不经 CLI 子进程；停止 Harness 后 Collector 和平台仍可使用。操作方法和数据边界见[Console 指南](docs/user-manual/console.md)。
-
-## Design boundaries
-
-- **Current state over transcript history.** Braid deterministically projects the GitHub objects that matter to a task; it does not ask another model to invent a replacement summary.
-- **Events are signals, not truth.** A webhook tells Braid that something changed. The authoritative content comes from GitHub's current state.
-- **Changes can remove stale context.** Editing or removing material already projected into a session can cause Braid to rebuild context and replace that session.
-- **Agents can update their own working memory.** Useful design decisions belong in Issue/PR descriptions and concise discussion; every internal turn need not become a public comment.
-- **Incomplete context is visible.** When the complete context cannot be made available, Braid does not silently truncate it and send an apparently complete view to the agent.
-
-## Documentation
-
-| Start here | For |
-| --- | --- |
-| [Setup guide](docs/user-manual/setup.md) | GitHub App bootstrap, provider credentials, activation, and local runtime. |
-| [Built-in platform](docs/user-manual/local.md) | Platform and Harness setup, objects, candidate publication, and migration. |
-| [自主 root 运行](docs/user-manual/run.md) | One root Issue or description drives Agent decomposition, implementation, and a bounded delivery lifecycle. |
-| [Web Console](docs/user-manual/console.md) | OTLP collection, visualization, and Harness control for either upstream. |
-| [独立协作技能](skills/README.md) | 按需采用 braid-collaboration 方法材料；不自动安装、加载或绑定软件。 |
-| [Agent Profile](docs/user-manual/profiles.md) | Pi 技能、原生角色材料的明确选择与恢复身份。 |
-| [Product model](docs/10-prd/README.md) | Purpose, working memory, Issue/PR collaboration, and current product scope. |
-| [Context design](docs/20-product-tdd/context.md) | Current-state projection, revisions, invalidation, and replacement. |
-| [Runtime lifecycle](docs/20-product-tdd/lifecycle.md) | Events, scheduling, sessions, and recoverability. |
-| [Deployment & observability](docs/40-deployment/README.md) | Configuration, migrations, diagnostics, and operations. |
-| [Real end-to-end acceptance](docs/10-prd/acceptance.md) | How the complete GitHub-to-agent workflow is verified. |
-
-For source development, run `cargo build --locked` from the checkout and invoke
-`target/debug/braid` to exercise that build. For the documentation map and
-repository workflow, see the [documentation index](docs/index.md) and
-[`AGENTS.md`](AGENTS.md). See the [MIT license](LICENSE).
-
-
-Braid 使用编译、回归测试、实际操作及获授权实验取得反馈。测试验证局部行为和故障边界；真实 GitHub、provider 和 OTel 原始证据及人工判断构成产品验收依据。
-开发验证命令、测试归属及不能由本地回归证明的范围见[验证分层](docs/10-prd/acceptance.md#开发回归与产品验收的分层)。
+这是一次不兼容的重写。内建协作平台、自主执行入口 `braid run`、私有 Pi 宿主、自动隧道和内建遥测收集器已移除。旧配置与数据库留给旧版本使用。先用独立目录和只读权限验收，确认旧服务已经停止发布，再切换发布者。[切换与回退](packages/README.md#切换与回退) · [验证记录](tasks/typescript-rewrite/evidence.md)

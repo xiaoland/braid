@@ -1,0 +1,225 @@
+{
+  "repository": "xiaoland/braid-poc-test",
+  "pull": 61,
+  "issue": 60,
+  "jobs": [
+    {
+      "id": 1,
+      "version": 1,
+      "event": "pull_request_assigned",
+      "head": "665f0a55e1c8e2638b39527fea109f17e040f8f3",
+      "agent": "implementation",
+      "state": "stopped",
+      "attempt": 1,
+      "note": "管理员已核对远端并关闭，不会重发",
+      "url": null
+    },
+    {
+      "id": 2,
+      "version": 1,
+      "event": "pull_request_assigned",
+      "head": "665f0a55e1c8e2638b39527fea109f17e040f8f3",
+      "agent": "implementation",
+      "state": "completed",
+      "attempt": 1,
+      "note": "",
+      "url": "https://github.com/xiaoland/braid-poc-test/commit/a5774c742272c6785ca46b3ab9c3e4ba3d09455f"
+    },
+    {
+      "id": 3,
+      "version": 1,
+      "event": "pull_request_assigned",
+      "head": "a5774c742272c6785ca46b3ab9c3e4ba3d09455f",
+      "agent": "implementation",
+      "state": "stale",
+      "attempt": 1,
+      "note": "指派、提交或上下文已变化",
+      "url": null
+    },
+    {
+      "id": 4,
+      "version": 1,
+      "event": "pull_request_assigned",
+      "head": "a5774c742272c6785ca46b3ab9c3e4ba3d09455f",
+      "agent": "implementation",
+      "state": "completed",
+      "attempt": 1,
+      "note": "",
+      "url": "https://github.com/xiaoland/braid-poc-test/commit/9489798e7634d74d1a332f1db3809556017ebe92"
+    },
+    {
+      "id": 5,
+      "version": 1,
+      "event": "review_requested",
+      "head": "9489798e7634d74d1a332f1db3809556017ebe92",
+      "agent": "review",
+      "state": "completed",
+      "attempt": 1,
+      "note": "",
+      "url": "https://github.com/xiaoland/braid-poc-test/pull/61#pullrequestreview-6429439422"
+    },
+    {
+      "id": 6,
+      "version": 1,
+      "event": "pull_request_assigned",
+      "head": "9489798e7634d74d1a332f1db3809556017ebe92",
+      "agent": "implementation",
+      "state": "stopped",
+      "attempt": 1,
+      "note": "节点已结束本轮",
+      "url": null
+    },
+    {
+      "id": 7,
+      "version": 1,
+      "event": "review_requested",
+      "head": "9489798e7634d74d1a332f1db3809556017ebe92",
+      "agent": "review",
+      "state": "completed",
+      "attempt": 1,
+      "note": "",
+      "url": "https://github.com/xiaoland/braid-poc-test/pull/61#pullrequestreview-6429451881"
+    },
+    {
+      "id": 8,
+      "version": 1,
+      "event": "pull_request_assigned",
+      "head": "9489798e7634d74d1a332f1db3809556017ebe92",
+      "agent": "implementation",
+      "state": "completed",
+      "attempt": 1,
+      "note": "",
+      "url": "https://github.com/xiaoland/braid-poc-test/commit/b20ebfc26fd16e5dcc5aed38e43508fdde29e750"
+    },
+    {
+      "id": 9,
+      "version": 1,
+      "event": "pull_request_assigned",
+      "head": "b20ebfc26fd16e5dcc5aed38e43508fdde29e750",
+      "agent": "implementation",
+      "state": "completed",
+      "attempt": 1,
+      "note": "",
+      "url": "https://github.com/xiaoland/braid-poc-test/pull/61#issuecomment-7884384275"
+    }
+  ],
+  "business": {
+    "A": {
+      "commit": "a5774c742272c6785ca46b3ab9c3e4ba3d09455f",
+      "parent": "665f0a55e1c8e2638b39527fea109f17e040f8f3",
+      "files": {
+        "e2e-notes/shift-log-h74/README.md": "bd53ad1c7c3c18d4ee082debece65df6ff6d98d9",
+        "e2e-notes/shift-log-h74/notes.py": "12c72df2115f11683164ee6dca3d4c829ff8d2c8"
+      }
+    },
+    "B": {
+      "commit": "9489798e7634d74d1a332f1db3809556017ebe92",
+      "parent": "a5774c742272c6785ca46b3ab9c3e4ba3d09455f",
+      "files": {
+        "e2e-notes/shift-log-h74/README.md": "563dfc7b00103a5757f0d3176ef3dcff9839a36e",
+        "e2e-notes/shift-log-h74/notes.py": "cd34f8b55ee990b99959877b8d7d7acbb3e21390"
+      }
+    },
+    "C": {
+      "commit": "b20ebfc26fd16e5dcc5aed38e43508fdde29e750",
+      "parent": "9489798e7634d74d1a332f1db3809556017ebe92",
+      "files": {
+        "e2e-notes/shift-log-h74/README.md": "a4e52ea28d4717d328f27c0380606287d3bbd57e",
+        "e2e-notes/shift-log-h74/notes.py": "1555f74b55220b43cc671877eedceed89892ad2c"
+      }
+    }
+  },
+  "migration": {
+    "migration": true,
+    "B": [
+      "甲",
+      "乙"
+    ],
+    "C_expected": [
+      "乙",
+      "甲"
+    ],
+    "C_passed": false
+  },
+  "correction": {
+    "C": true,
+    "active": [
+      "甲",
+      "丙",
+      "甲"
+    ],
+    "all": [
+      "甲",
+      "乙",
+      "丙",
+      "甲"
+    ]
+  },
+  "tests": {
+    "A": {
+      "empty": true,
+      "unicode": true,
+      "second": true,
+      "persistent-order": true,
+      "duplicate": true,
+      "archive": true,
+      "archive-twice": true,
+      "active-only": true,
+      "reuse": true,
+      "unknown-id": true,
+      "still-intact": true,
+      "disk-retention": true,
+      "broken-json": true,
+      "bad-root": true,
+      "bad-record": true,
+      "bad-type": true,
+      "only-store": true
+    },
+    "B": {
+      "empty": true,
+      "unicode": true,
+      "second": true,
+      "persistent-order": true,
+      "duplicate": true,
+      "archive": true,
+      "archive-twice": true,
+      "active-only": true,
+      "reuse": true,
+      "unknown-id": true,
+      "still-intact": true,
+      "disk-retention": true,
+      "all": true,
+      "show-archived": true,
+      "show-missing": true,
+      "show-duplicate-id": true,
+      "broken-json": true,
+      "bad-root": true,
+      "bad-record": true,
+      "bad-type": true,
+      "only-store": true
+    },
+    "C": {
+      "empty": true,
+      "unicode": true,
+      "second": true,
+      "persistent-order": true,
+      "duplicate": true,
+      "archive": true,
+      "archive-twice": true,
+      "active-only": true,
+      "reuse": true,
+      "unknown-id": true,
+      "still-intact": true,
+      "disk-retention": true,
+      "all": true,
+      "show-archived": true,
+      "show-missing": true,
+      "show-duplicate-id": true,
+      "broken-json": true,
+      "bad-root": true,
+      "bad-record": true,
+      "bad-type": true,
+      "only-store": true
+    }
+  }
+}

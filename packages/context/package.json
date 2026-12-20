@@ -1,0 +1,26 @@
+{
+  "name": "@braid/context",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Construct and compare working memory from current issue and pull request snapshots.",
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "check": "vp check && tsc --noEmit",
+    "test": "vp test run"
+  },
+  "devDependencies": {
+    "typescript": "7.1.2",
+    "vite-plus": "1.11.1"
+  },
+  "packageManager": "pnpm@11.20.0"
+}

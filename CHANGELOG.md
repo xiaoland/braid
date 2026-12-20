@@ -5,6 +5,16 @@ Versioning once release artifacts are published.
 
 ## [Unreleased]
 
+### TypeScript 重写
+
+- CLI、Web 管理台和服务改用 TypeScript 7。默认发行物为内含 Web 资源的单文件程序。
+- 服务保存带版本的配置，支持声明文件导入导出、按仓库绑定、任务停止、排空和写回核对。
+- 独立 Context SDK 处理快照和差异。GitHub 指派和评审请求由 OAR 节点执行。普通 App 支持从受信任的点名评论直接开工。
+- 任务在入队和交付时均需获得发布许可。单项读取失败会保留同步位置，继续处理同仓库的其他工作项。
+- **不兼容变更**。停用旧 Rust 服务、内建平台、root 自主编排、私有 Pi 宿主和旧数据库接口。请按操作手册分目录切换。
+
+## 旧版开发记录
+
 ### Added
 
 - `braid gh status` 可按公开 request ID 查询发布回执。CLI 本地接收与唯一 outbox
