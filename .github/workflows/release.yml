@@ -1,0 +1,54 @@
+name: release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release tag
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    uses: ./.github/workflows/ci.yml
+    with:
+      tag: ${{ inputs.version || github.ref_name }}
+
+  release:
+    if: github.event_name != 'pull_request'
+    permissions:
+      contents: write
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.inputs.version || github.ref }}
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+      - name: Create GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.event.inputs.version || github.ref_name }}
+        run: |
+          set -euo pipefail
+          tag="$RELEASE_TAG"
+          version="${tag#v}"
+          awk -v section="[${version}]" '
+            $1 == "##" && $2 == section { include = 1; next }
+            include && /^## \[/ { exit }
+            include { print }
+          ' CHANGELOG.md > release-notes.md
+          test -s release-notes.md
+          assets=(dist/release-*/*.tar.gz dist/release-*/*.tar.gz.sha256)
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "${assets[@]}" --clobber
+          else
+            gh release create "$tag" "${assets[@]}" --title "$tag" --notes-file release-notes.md
+          fi
