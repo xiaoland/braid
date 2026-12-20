@@ -74,6 +74,64 @@ function fixture(event: Intent["event"] = "review_requested", publish = true) {
   return { queue, intent, db, config, platform, start, sync, claim, finish, job };
 }
 
+it("does not promote preview work to a real write across a restart or retry", async () => {
+  for (const failed of [false, true]) {
+    const { db, config, sync, claim, platform, queue, job, intent } = fixture(
+      "issue_assigned",
+      false,
+    );
+    await sync();
+    if (failed) {
+      const { id, lease } = (await claim())!;
+      await queue.worker({ action: "fail", id, lease, error: "offline" });
+    }
+    const live = fleet(db, () => config, platform, true);
+    if (failed) await live.operate({ action: "retry", id: 1 });
+    async function run() {
+      const { id, lease } = (await live.worker({
+        action: "claim",
+        name: "first",
+        runtimes: ["codex"],
+      })) as Work;
+      await live.worker({
+        action: "finish",
+        id,
+        lease,
+        result: { text: "done", files: [{ kind: "write", path: "result.txt", contents: "YQ==" }] },
+      });
+    }
+    await run();
+    expect(platform.publish).not.toHaveBeenCalled();
+    expect(job().state).toBe("preview");
+    intent.eventId = "fresh-assignment";
+    await live.sync(intent.repository, intent.number);
+    await run();
+    expect(platform.publish).toHaveBeenCalledOnce();
+    db.close();
+  }
+});
+
+it("keeps processing the repository when a different item's binding is broken", async () => {
+  const { db, queue, platform, intent, job } = fixture();
+  platform.updated.mockResolvedValue([6, 7]);
+  platform.discover.mockImplementation(async (_, number) => {
+    if (number === 6) throw new Error("基线不存在");
+    return [intent];
+  });
+  const before = queue.status().repositories[0]!.since;
+  await queue.scan();
+  expect(job()).toMatchObject({ item: "demo/api#7", state: "queued" });
+  expect(queue.status().repositories[0]).toMatchObject({
+    error: expect.stringContaining("#6"),
+    since: before,
+  });
+  platform.discover.mockImplementation(async (_, number) => (number === 6 ? [] : [intent]));
+  await queue.scan();
+  expect(queue.status().repositories[0]!.error).toBe("");
+  expect(queue.status().jobs).toHaveLength(1);
+  db.close();
+});
+
 it("requests PR rights for PR comments and distinguishes a rejected write from a lost reply", async () => {
   expect(permissions("open_pull")).toEqual({ contents: "read", pull_requests: "write" });
   expect(permissions("checkout")).toEqual({ contents: "read" });

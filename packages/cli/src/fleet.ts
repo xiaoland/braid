@@ -43,6 +43,7 @@ type Job = {
   revision: string;
   marker: string;
   commit_write: number;
+  can_publish: number;
   writer: number;
 };
 const timeout = 60000;
@@ -75,6 +76,9 @@ export function fleet(
  ) STRICT;
  CREATE INDEX IF NOT EXISTS active_jobs ON jobs(state,work_item);
  UPDATE jobs SET state='uncertain',note='服务重启，写回阶段和结果未知，请核对远端回执' WHERE state='publishing';`);
+  // Older rows have no record of write consent. Keep them in preview on upgrade.
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('jobs') WHERE name='can_publish'").get())
+    db.exec("ALTER TABLE jobs ADD COLUMN can_publish INTEGER NOT NULL DEFAULT 0");
   const job = (id: number) =>
     db.prepare("SELECT * FROM jobs WHERE id=?").get(id) as Job | undefined;
   const unpack = (j: Job) => JSON.parse(j.plan) as Plan;
@@ -130,8 +134,8 @@ export function fleet(
       const i = p.intent;
       if (since && Date.parse(i.createdAt) < Math.floor(Date.parse(since) / 1000) * 1000) continue;
       const insert = db
-        .prepare(`INSERT OR IGNORE INTO jobs(event_key,plan,version,work_item,writer,runtime,state)
-       VALUES(?,?,?,?,?,?,'queued')`)
+        .prepare(`INSERT OR IGNORE INTO jobs(event_key,plan,version,work_item,writer,runtime,can_publish,state)
+       VALUES(?,?,?,?,?,?,?,'queued')`)
         .run(
           identity(i),
           JSON.stringify(p),
@@ -139,6 +143,7 @@ export function fleet(
           i.repository + "#" + i.number,
           Number(canWrite(i)),
           p.agent.runtime,
+          Number(publish),
         );
       count += Number(insert.changes);
     }
@@ -155,7 +160,15 @@ export function fleet(
         const start = new Date(Math.max(Date.parse(since), Date.now() - 10000)).toISOString();
         try {
           const numbers = await platform.updated(repo, since);
-          for (const number of numbers) await sync(repo, number, since);
+          let failure: string | undefined;
+          for (const number of numbers) {
+            try {
+              await sync(repo, number, since);
+            } catch (error) {
+              failure ??= `#${number} ${reason(error)}`;
+            }
+          }
+          if (failure) throw new Error(failure);
           db.prepare("UPDATE cursor SET since=?,error='' WHERE repository=? AND since=?").run(
             start,
             repo,
@@ -321,16 +334,17 @@ export function fleet(
       return false;
     }
     const marker = "<!-- braid:" + randomUUID() + " -->";
+    const shouldPublish = publish && j.can_publish === 1;
     db.prepare(
       "UPDATE jobs SET state=?,marker=?,commit_write=?,result=?,until_ms=NULL WHERE id=?",
     ).run(
-      publish ? "publishing" : "preview",
+      shouldPublish ? "publishing" : "preview",
       marker,
       Number(input.result.files.length > 0),
       input.result.text,
       j.id,
     );
-    if (publish) {
+    if (shouldPublish) {
       const pending = { ...j, state: "publishing" };
       try {
         const url = await platform.publish(i, marker, input.result);
