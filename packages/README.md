@@ -87,7 +87,7 @@ export BRAID_ADMIN_TOKEN
 
 在管理台选择「Issue 指派 · 开发并开 PR」。对应的 JSON 是上例中的 `development: {}`，基线默认为仓库默认分支。若要面向维护分支，填入分支短名，例如 `"development": {"base": "release/2.x"}`。省略 `development` 时只讨论，已有绑定保持原权限。
 
-1. 允许名单中的开发者或个人助手创建需求，指派给 `target`。服务确认的是指派人和当前指派，正文里的账号、命令和分支名不能授予权限。
+1. 允许名单中的开发者或个人助手创建需求，指派给项目 agent。普通 GitHub App 可使用下文的点名入口。服务核验身份及当前请求。正文里的账号、命令和分支名不能授予权限。
 2. 节点从固定的基线提交独立检出，调研、实现和验证。无文件变更时服务只回复。启用发布后，有改动时服务创建 `braid/issue-<编号>`，提交代码并开草稿 PR，在说明中引用原 Issue。基线分支保持不变。
 3. 可单独请求评审。要继续开发，在原 Issue 或该 PR 的普通评论里用 `@braid` 开头提出要求。保留 Issue 的指派即可。新会话同时读取需求、PR、评审和线程，在原 PR 的当前提交上修改。评审意见、推送和普通留言不会自行触发开发。
 4. 续办要求同仓库、同发布 App、同基线、同开发分支且仅有一个匹配的开放 PR。仅有同名分支时不会接管。PR 入口核对最近 100 条普通评论。发布中断时先核对远端分支、提交、PR 和任务回执，再用 `braid check` 确认，避免重复交付。
@@ -118,6 +118,23 @@ export BRAID_ADMIN_TOKEN BRAID_WORKER_TOKEN
 - 每次执行前和发布前复核有效配置、请求和 GitHub 内容。上下文预算为 512 KiB。PR 实现限同仓库非默认、非目标分支。提交带预期 head，最多 100 个文件，写入内容合计 512 KiB。支持普通非可执行文件与删除，不处理工作流、Git 元数据、软链接或子模块。评审固定到提交，只发表意见。评论和评审无法与最后一次平台读取组成原子事务。
 - 评审使用请求中的 base、head 及其合并基点。序列化后不超过 64 KiB 的材料附带完整补丁。更大的补丁提供变更统计和工作区内的索引，Codex 和 Pi 均可按索引读取最多 16 KiB 的补丁页。单份补丁的本地上限是 128 MiB，超限会报错。二进制改动提供 Git 摘要。评审意见需说明实际检查范围和未覆盖内容，任务结束后清理分页材料。
 - 服务目录保存配置历史、任务元数据、执行回复和回执。它们可能包含私有内容，请用专用账户和受限目录。每个数据库只运行一个服务实例。工作节点是受信执行环境，持有令牌的节点可以领取配置允许的工作，需与不受信主机隔离。
+
+## GitHub App 点名
+
+能指派项目 agent 或请求它评审时，直接绑定平台上的目标身份。不要将开发者自己的账号当作 agent。普通 GitHub App 未出现在候选列表时，把 `target` 设为当前安装的真实机器人账号，另填 `mention` 短名。下面三条绑定可放入同一份配置的 `bindings`，需替换仓库、App 和允许发起人。开发和评审复用前文的两个 agent。
+
+```json
+[
+  { "repository": "example/api", "event": "issue_assigned", "target": "my-app[bot]", "mention": "braid", "agent": "developer", "allow": ["maintainer"], "development": {} },
+  { "repository": "example/api", "event": "pull_request_assigned", "target": "my-app[bot]", "mention": "braid", "agent": "developer", "allow": ["maintainer"] },
+  { "repository": "example/api", "event": "review_requested", "target": "my-app[bot]", "mention": "braid-review", "agent": "reviewer", "allow": ["maintainer"] }
+]
+```
+
+- 在 Issue 发新评论 `@braid 请按上面的验收条件实现`，无需先指派。去掉 `development` 后只允许讨论。需要非默认分支时设置 `"development": {"base": "develop"}`。
+- 在 PR 的主讨论发 `@braid 请按评审修改` 可改稿，发 `@braid-review 检查回归` 只发表评审。两条 PR 绑定的短名必须不同。没有对应绑定就不会授予该权限。
+- 点名必须在可见新评论的开头，短名后接空白或结束。服务从最近 100 条指派变化与评论中按绑定选择最新有效点名。评论作者须在允许名单内，且不能是当前 App。普通自指派、正文、引用、隐藏评论、编辑已处理的评论均不会发起新任务。移除点名或暂停绑定会使未交付的请求在复核时失效。
+- 原生指派仍支持在现有指派下用 `@braid` 续办。若同时配置了同名 App 入口，点名只由该入口处理，暂停后也不会改投给其他角色。
 
 ## 启动节点
 

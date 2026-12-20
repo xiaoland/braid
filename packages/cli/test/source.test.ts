@@ -41,7 +41,7 @@ const pr = {
   headRefOid: "head",
   baseRefOid: "base",
 };
-async function read(nodes: unknown[], overrides = {}, previous?: unknown[]) {
+async function read(nodes: unknown[], overrides = {}, previous?: unknown[], routes = config) {
   const item = {
     __typename: "Issue",
     id: "issue",
@@ -73,10 +73,73 @@ async function read(nodes: unknown[], overrides = {}, previous?: unknown[]) {
       },
     }),
     { owner: "org", name: "project", number: 17 },
-    config,
+    routes,
     publisher,
   );
 }
+const addressed = configuration.parse({
+  ...config,
+  bindings: config.bindings.map((b) => ({ ...b, target: publisher, mention: "braid" })),
+});
+it("accepts a trusted comment addressed to this App without assigning the human", async () => {
+  const unassigned = { assignees: { nodes: [], pageInfo: { hasNextPage: false } } };
+  const call = (nodes: unknown[], item = {}, routes = addressed) =>
+    read(nodes, { ...unassigned, ...item }, undefined, routes);
+  expect(await call([assignment])).toEqual([]);
+  expect(await call([comment])).toMatchObject([
+    {
+      event: "issue_assigned",
+      eventId: comment.id,
+      actorId: "actor",
+      target: publisher,
+      mention: "braid",
+      head: "",
+    },
+  ]);
+  expect(
+    await call([comment, { ...comment, id: "again", body: "@BRAID\n继续" }], pr),
+  ).toMatchObject([{ event: "pull_request_assigned", eventId: "again", head: "head" }]);
+  for (const edit of [
+    { body: "> @braid" },
+    { body: "@braid-review" },
+    { body: "\u0060@braid\u0060" },
+    { body: "see @braid" },
+    { isMinimized: true },
+    { author: null },
+    { author: { ...actor, login: "publisher" } },
+    { author: { ...actor, login: "unknown" } },
+  ])
+    expect(await call([{ ...comment, ...edit }])).toEqual([]);
+  for (const edit of [{ enabled: false }, { target: "different[bot]" }, { mention: undefined }]) {
+    expect(
+      await call(
+        [comment],
+        {},
+        configuration.parse({
+          ...addressed,
+          bindings: addressed.bindings.map((b) => ({ ...b, ...edit })),
+        }),
+      ),
+    ).toEqual([]);
+  }
+  expect(await call([comment], { state: "CLOSED" })).toEqual([]);
+  for (const edit of [
+    { headRefName: "main" },
+    { headRefName: "next" },
+    { headRepository: null },
+    { headRepository: { id: "fork" } },
+  ])
+    expect(await call([comment], { ...pr, ...edit })).toEqual([]);
+});
+it("rejects ambiguous PR mentions and cannot grant an App fallback to an ordinary user", () => {
+  for (const other of [{ event: "review_requested" }, { target: "person", mention: "other" }])
+    expect(() =>
+      configuration.parse({
+        ...addressed,
+        bindings: [...addressed.bindings, { ...addressed.bindings[1], ...other }],
+      }),
+    ).toThrow();
+});
 it("finds an earlier assignment across long discussions", async () => {
   const page = Array.from({ length: 100 }, (_, n) => ({ ...comment, id: "c" + n }));
   expect(await read(page, {}, [assignment])).toMatchObject([
@@ -231,6 +294,17 @@ it("checks both the active Issue assignment and App-owned branch before continui
   state.existing.target.oid = head;
   role.assignees.nodes = [];
   expect(await readDev(18)).toEqual([]);
+  Object.assign(dev.bindings[0]!, { target: publisher, mention: "braid" });
+  Object.assign(role.timelineItems, { nodes: [comment] });
+  expect(await readDev(18)).toEqual([]);
+  expect(await readDev()).toMatchObject([
+    { eventId: "comment", head, development: { pull: { number: 18 } } },
+  ]);
+  state.existing = null;
+  state.pullRequests.nodes = [];
+  expect(await readDev()).toMatchObject([
+    { eventId: "comment", base, head: base, branch, development: { baseBranch: "develop" } },
+  ]);
 });
 it("keeps discussion read-only unless an Issue binding explicitly permits development", async () => {
   expect((await read([assignment]))[0]?.head).toBe("");

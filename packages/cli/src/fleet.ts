@@ -50,6 +50,7 @@ const timeout = 60000;
 function plan(config: Configuration, intent: Intent) {
   const route = resolveEvent(config, intent);
   if (!route.matched) return null;
+  if (intent.mention && route.mention !== intent.mention) return null;
   if (
     (route.development ? (route.development.base ?? null) : undefined) !==
     intent.development?.configuredBase

@@ -117,6 +117,19 @@ export async function developmentIntent(
     return null;
   result.head = pr.headRefOid;
   development.pull = { number: pr.number, id: pr.id };
+  // An explicit PR address owns its comments, including when paused. Never
+  // reinterpret those comments as a second request through the Issue binding.
+  if (
+    issue.mention ||
+    config.bindings.some(
+      (b) =>
+        b.repository === issue.repository &&
+        b.event !== "issue_assigned" &&
+        b.target === publisher.toLowerCase() &&
+        b.mention === "braid",
+    )
+  )
+    return result;
   for (const comment of pr.comments.nodes) {
     if (
       !comment.author?.id ||

@@ -26,6 +26,11 @@ const agent = z.strictObject({
 });
 const binding = route.extend({
   agent: name,
+  mention: z
+    .string()
+    .regex(/^[\w-]+$/, "请填写点名用的短名，不含 @")
+    .toLowerCase()
+    .optional(),
   allow: z.array(login).min(1, "请至少允许一名发起人"),
   enabled: z.boolean().default(true),
   development: z
@@ -70,7 +75,26 @@ export const configuration = z
       names.add(a.name);
     }
     const seen = new Map<string, string>();
+    const mentions = new Set<string>();
     for (const b of bindings) {
+      if (b.mention) {
+        if (!b.target.endsWith("[bot]"))
+          ctx.addIssue({
+            code: "custom",
+            message: "点名只用于 GitHub App，请填写带 [bot] 的目标账号。",
+          });
+        const address = [
+          b.repository,
+          b.event === "issue_assigned" ? "Issue" : "PR",
+          b.mention,
+        ].join(" · ");
+        if (mentions.has(address))
+          ctx.addIssue({
+            code: "custom",
+            message: "同一条评论只能触发一个角色，请区分点名，" + address,
+          });
+        mentions.add(address);
+      }
       if (b.development && b.event !== "issue_assigned")
         ctx.addIssue({ code: "custom", message: "仅 Issue 指派可启用开发权限。" });
       if (!names.has(b.agent))
@@ -101,6 +125,7 @@ export function resolveEvent(config: Configuration, input: EventInput) {
     agent: agent.name,
     runtime: agent.runtime,
     model: agent.model,
+    ...(binding.mention ? { mention: binding.mention } : {}),
     ...(binding.development ? { development: binding.development } : {}),
   } as const;
 }

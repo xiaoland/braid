@@ -36,6 +36,7 @@ retry    重试发布前失败的任务。dismiss 在人工核对后关闭结果
 drain    暂停节点接单。enable 恢复节点。
 config   导出当前配置。apply 按版本应用配置。preview 仅模拟匹配。
          Issue 绑定默认只讨论。设置 "development": {} 可从默认分支开发并开草稿 PR。
+         普通 GitHub App 的目标填真实 [bot] 账号，设置 "mention": "braid" 后可由 @braid 评论发起。
 reviews  按生效配置预览 GitHub 上待处理的评审请求，不接单或发布评审。`;
 
 function file(path: string): unknown {

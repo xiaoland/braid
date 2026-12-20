@@ -77,9 +77,15 @@
                 </select></label
               >
               <label
-                >目标用户或团队<input id="target" placeholder="example/reviewers" required
+                >目标账号或团队<input id="target" placeholder="example-app[bot]" required
               /></label>
             </div>
+            <label
+              >GitHub App 点名（可选）<input id="mention" placeholder="例如 braid 或 braid-review"
+            /></label>
+            <p>
+              无法直接指派给 App 时，填入它的 [bot] 账号和点名短名。允许名单内的人以 @短名 开头发一条评论即可发起。留空只使用原生入口。
+            </p>
             <div id="development" hidden>
               <label
                 >开发基线分支<input id="base-branch" placeholder="留空使用仓库默认分支"

@@ -13,6 +13,7 @@ export type Intent = EventInput & {
   eventId: string;
   createdAt: string;
   assignment: string;
+  mention?: string;
   head: string;
   base: string;
   branch: string;
@@ -96,8 +97,8 @@ const document = `query Intent($owner:String!, $name:String!, $number:Int!,$befo
  }
 }`;
 
-// Only authenticated platform identities and live relationships can admit work.
-// A follow-up explicitly addressed to Braid can select a later turn of the same assignment.
+// Native requests and trusted comments addressed to the installed App are separate
+// evidence for the same role. Quoted text and the work item's body cannot admit work.
 export async function intents(
   query: Query,
   location: ReturnType<typeof target>,
@@ -161,15 +162,64 @@ export async function intents(
       }
     }
   }
-  if (
-    pr &&
-    (pr.headRepository?.id !== r.id ||
-      pr.headRefName === r.defaultBranchRef?.name ||
-      pr.headRefName === pr.baseRefName)
-  )
-    return result;
-  if (item.assignees.pageInfo.hasNextPage) throw new Error("指派超过 100 人，无法确认");
   const changes = item.timelineItems.nodes;
+  const writable =
+    !pr ||
+    (pr.headRepository?.id === r.id &&
+      pr.headRefName !== r.defaultBranchRef?.name &&
+      pr.headRefName !== pr.baseRefName &&
+      !config.bindings.some(
+        (b) => b.repository === repository && b.development?.base === pr.headRefName,
+      ));
+  const assignmentEvent = pr ? "pull_request_assigned" : "issue_assigned";
+  async function admit(intent: Intent) {
+    const resolved = resolveEvent(config, intent);
+    if (!resolved.matched) return;
+    if (resolved.development && item.__typename === "Issue") {
+      const dev = await developmentIntent(
+        query,
+        intent,
+        item.title ?? "",
+        resolved.development,
+        config,
+        publisher,
+      );
+      if (dev) result.push(dev);
+    } else result.push(intent);
+  }
+  const addressed = config.bindings.filter(
+    (b) =>
+      b.repository === repository &&
+      b.target === publisher.toLowerCase() &&
+      (b.event === assignmentEvent || (pr && b.event === "review_requested")),
+  );
+  for (const b of addressed) {
+    if (!b.mention || !b.enabled || (b.event === "pull_request_assigned" && !writable)) continue;
+    const c = changes.findLast(
+      (c) =>
+        c.__typename === "IssueComment" &&
+        !c.isMinimized &&
+        c.author?.id &&
+        eligible(c.author.login) &&
+        b.allow.includes(c.author.login.toLowerCase()) &&
+        /^@([\w-]+)(?:\s|$)/.exec(c.body)?.[1]?.toLowerCase() === b.mention,
+    );
+    if (c?.__typename !== "IssueComment" || !c.author?.id) continue;
+    await admit({
+      ...common,
+      event: b.event,
+      target: b.target,
+      targetId: b.target,
+      actor: c.author.login.toLowerCase(),
+      actorId: c.author.id,
+      assignment: "",
+      eventId: c.id,
+      createdAt: c.createdAt,
+      mention: b.mention,
+    });
+  }
+  if (!writable) return result;
+  if (item.assignees.pageInfo.hasNextPage) throw new Error("指派超过 100 人，无法确认");
   // A long conversation can push the current assignment past the first timeline page.
   // Only walk back as far as the latest assignment change for each bound user.
   const assigned = item.assignees.nodes.filter((u) =>
@@ -178,7 +228,7 @@ export async function intents(
         b.enabled &&
         b.repository === repository &&
         b.target === u.login.toLowerCase() &&
-        b.event === (pr ? "pull_request_assigned" : "issue_assigned"),
+        b.event === assignmentEvent,
     ),
   );
   let page = item.timelineItems.pageInfo;
@@ -220,7 +270,7 @@ export async function intents(
       continue;
     const input = event.parse({
       repository,
-      event: pr ? "pull_request_assigned" : "issue_assigned",
+      event: assignmentEvent,
       target: user.login,
       actor: assignment.actor.login,
     });
@@ -236,6 +286,7 @@ export async function intents(
       createdAt: assignment.createdAt,
     };
     for (const c of changes.slice(index + 1)) {
+      if (addressed.some((b) => b.mention === "braid")) break;
       if (
         c.__typename !== "IssueComment" ||
         !c.author?.id ||
@@ -253,24 +304,16 @@ export async function intents(
           createdAt: c.createdAt,
         });
     }
-    if (resolved.development && item.__typename === "Issue") {
-      const dev = await developmentIntent(
-        query,
-        intent,
-        item.title ?? "",
-        resolved.development,
-        config,
-        publisher,
-      );
-      if (dev) result.push(dev);
-    } else result.push(intent);
+    await admit(intent);
   }
   // A PR created for an assigned Issue can receive follow-ups on the PR itself.
   // The branch name only locates the Issue. Re-check both objects and the live assignment.
 
   if (
     originIssue &&
-    config.bindings.some((b) => b.development && b.repository === repository && b.enabled) &&
+    config.bindings.some(
+      (b) => !b.mention && b.development && b.repository === repository && b.enabled,
+    ) &&
     !result.some((i) => i.event === "pull_request_assigned")
   ) {
     const linked = await intents(

@@ -97,6 +97,7 @@ function editBinding(b: Binding) {
   editing = b;
   for (const key of ["repository", "event", "target", "agent"] as const) field(key).value = b[key];
   if (b.development) field("event").value = "develop";
+  field("mention").value = b.mention ?? "";
   field("base-branch").value = b.development?.base ?? "";
   el("development").hidden = !b.development;
   field("allow").value = b.allow.join(", ");
@@ -135,7 +136,12 @@ function render() {
           " · " +
           (b.development ? "Issue 开发 → " + (b.development.base || "默认分支") : labels[b.event]) +
           (b.enabled ? "" : "（已暂停）"),
-        "@" + b.target + " → " + b.agent + " · 允许发起 " + b.allow.join(", "),
+        (b.mention ? "@" + b.mention + " · " : "") +
+          b.target +
+          " → " +
+          b.agent +
+          " · 允许发起 " +
+          b.allow.join(", "),
         action("编辑", () => editBinding(b)),
         action(
           b.enabled ? "暂停" : "启用",
@@ -189,6 +195,7 @@ function candidate() {
       ? { development: value("base-branch") ? { base: value("base-branch") } : {} }
       : {}),
     target: value("target").replace(/^@/, ""),
+    ...(value("mention") ? { mention: value("mention").replace(/^@/, "") } : {}),
     allow: value("allow")
       .split(/[,，]/)
       .map((s) => s.trim().replace(/^@/, ""))
