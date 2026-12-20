@@ -1,0 +1,49 @@
+# 重写依据和验证范围
+
+## 为什么要重划边界
+
+基于本地提交 `937b6ea`，不包含主工作区未提交的改动。Rust 代码量约 5.1 万行，含测试。行数只能说明迁移规模。下面的耦合在逐文件翻译后仍然存在。
+
+| 观察 | 对重写的影响 |
+| --- | --- |
+| [context.rs](../../src/context.rs) 同时负责 GitHub 分页与漂移检查、和 Store 对账、上下文渲染。每轮在 [group/input.rs](../../src/group/input.rs) 加入完整上下文 | 将「有哪些事实」「哪些可见」「是否执行」分开。SDK 只处理已经规范化的事实 |
+| [webhook.rs](../../src/webhook.rs) 把 `review_requested` 归为通用 Wake。它和 [reconcile.rs](../../src/producer/reconcile.rs) 都可能把配置中的 agent 身份当作自己的回声 | 评审需要明确对象和权限。实时投递与补偿必须共用归因规则，区分自身写回与其他 agent 的请求 |
+| [config.rs](../../src/config.rs) 按仓库选第一个 Issue Profile，多个 PR Profile 由默认项消歧。[配置手册](../../docs/user-manual/profiles.md) 要求多仓库模式为 Profile 声明工作区 | 改为复用 agent 定义，仓库绑定显示实际目标和冲突，节点自行提供本机路径 |
+| [group/provider.rs](../../src/group/provider.rs) 在角色提示里写入 root 拆分、分派、整合和交付条件。[run](../../docs/user-manual/run.md) 依赖内建平台 | 两者影响同一批使用者，应一起评估移出成本 |
+| [已有 Console](../../docs/user-manual/console.md) 同时承载平台对象编辑、OTLP 收集和运行控制 | 保留管理和诊断需求，单独评估内置存储及编辑功能是否仍需交付 |
+
+## 本地验证
+
+2026-12-20 在 Node 24.22.1、pnpm 11.20.0、TypeScript 7.1.2、Vite+ 1.11.1 下执行。Vite+ 报告 Oxlint 1.98.0、Oxfmt 0.83.0。显式运行 TypeScript 编译器检查和生成类型声明。
+
+- [SDK 测试](../../packages/context/test/context.test.ts) 通过 6 项。包含关联 Issue 改稿、关闭与隐藏、折叠后内容变化、跨来源同号和无序元数据、讨论顺序与 head 变化、精确 UTF-8 预算。静态检查和构建通过。
+- [独立消费者](oar-example.ts) 从打包产物导入 SDK，连接 `@botiverse/oar@0.155.4` 的 `scriptedRuntime`。三次会话 ID 各异，同一临时目录的文件保留，第二轮只有新描述，隐藏正文未进入提示。一次额外的超限输入在创建会话前失败。三次实际启动结果为两次 completed、一次故意触发的 failed，后者的外层状态也是 ended。
+- 测试使用手工构造的规范化快照与普通目录，未接入 GitHub、真实 Git worktree、付费模型、外部写回、桌面壳或多节点。未验证所有旧字段和插件的等价性。脚本运行时不能证明原生进程已停止、权限隔离有效或模型遵守规则。
+
+在仓库根目录可重做上述隔离操作，安装和打包均只在本地进行。
+
+```sh
+set -e
+root=$(pwd)
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/braid-context.XXXXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+cd "$root/packages/context"
+pnpm install --frozen-lockfile
+pnpm run check
+pnpm run test
+pnpm run build
+npm pack --ignore-scripts --pack-destination "$scratch"
+cd "$scratch"
+mkdir work
+cp "$root/tasks/typescript-rewrite/oar-example.ts" .
+printf '%s\n' '{"type":"module","private":true}' > package.json
+pnpm add --ignore-scripts ./braid-context-0.0.0.tgz @botiverse/oar@0.155.4
+node oar-example.ts
+```
+
+## 会改变方案的上游约束
+
+- [GitHub 的评审请求](https://docs.github.com/en/rest/pulls/review-requests)提供当前请求列表，[GraphQL 的 ReviewRequestedEvent](https://docs.github.com/en/graphql/reference/pulls#reviewrequestedevent)有独立事件 ID。当前列表不足以识别同一提交的撤回重请。[失败的 webhook 不会自动重投](https://docs.github.com/en/webhooks/using-webhooks/handling-failed-webhook-deliveries)，需要设计补偿路径。
+- [OAR](https://github.com/botiverse/oar) 本轮以实际安装包 0.155.4 为准。公开的 Pi SDK 与 Pi 子进程模式有不同的隔离、资源装载和停止能力。检查 `refusedSessionOptions` 发现两种 Pi 路线均拒绝 `nativePermissions` 和 `endTurnProcessesOnAbort`，子进程路线还拒绝 `userConfiguration`。对比 [runtime 能力表](https://github.com/botiverse/oar/blob/main/docs/spec/runtime-matrix.md)，这些约束应在应用配置前暴露，不能静默撤掉用户要求的限制。先消费现成 runtime，每次由 Braid 准入后提交一次输入，不用 OAR 原生队列替代持久调度。
+- [Vercel Labs Native 示例](https://github.com/vercel-labs/native/blob/main/examples/README.md)确有名为 `native-shell` 的 WebView 示例，带独立 Zig 构建。桌面用途和复用方式仍需确认。
+- [TypeScript 7](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/) 与 [Vite+ 检查命令](https://viteplus.dev/guide/check)在 SDK 原型中分别承担实际编译和组合检查。
