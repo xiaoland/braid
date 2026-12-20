@@ -2,7 +2,13 @@ import { DatabaseSync } from "node:sqlite";
 import { expect, it, vi } from "vite-plus/test";
 import { configuration } from "../src/config.ts";
 import { fleet, type Work } from "../src/fleet.ts";
-import { type Platform, fileChange, GitHubRejected, writePermission } from "../src/platform.ts";
+import {
+  type Platform,
+  fileChange,
+  GitHubRejected,
+  writePermission,
+  permissions,
+} from "../src/platform.ts";
 import type { Intent } from "../src/source.ts";
 
 function fixture(event: Intent["event"] = "review_requested", publish = true) {
@@ -53,11 +59,23 @@ function fixture(event: Intent["event"] = "review_requested", publish = true) {
 }
 
 it("requests PR rights for PR comments and distinguishes a rejected write from a lost reply", async () => {
-  expect(writePermission("pull_request_assigned", false)).toBe("pull_requests");
-  expect(writePermission("review_requested", false)).toBe("pull_requests");
-  expect(writePermission("issue_assigned", false)).toBe("issues");
-  expect(writePermission("pull_request_assigned", true)).toBe("contents");
-  expect(() => writePermission("review_requested", true)).toThrow();
+  expect(permissions("open_pull")).toEqual({ contents: "read", pull_requests: "write" });
+  expect(permissions("checkout")).toEqual({ contents: "read" });
+  expect(permissions("pull_requests")).toEqual({ pull_requests: "write" });
+  expect(writePermission({ event: "pull_request_assigned" }, false)).toBe("pull_requests");
+  expect(writePermission({ event: "review_requested" }, false)).toBe("pull_requests");
+  expect(writePermission({ event: "issue_assigned" }, false)).toBe("issues");
+  expect(writePermission({ event: "pull_request_assigned" }, true)).toBe("contents");
+  expect(() => writePermission({ event: "review_requested" }, true)).toThrow();
+  const development = { baseBranch: "main", configuredBase: null, title: "Title" };
+  expect(writePermission({ event: "issue_assigned", development }, true)).toBe("contents");
+  expect(
+    writePermission(
+      { event: "issue_assigned", development: { ...development, replyOnPull: true } },
+      false,
+    ),
+  ).toBe("pull_requests");
+  expect(() => writePermission({ event: "issue_assigned" }, true)).toThrow();
   const { db, sync, claim, finish, platform, job } = fixture("pull_request_assigned");
   platform.publish.mockRejectedValueOnce(new GitHubRejected("GitHub HTTP 403"));
   await sync();
@@ -226,5 +244,34 @@ it("does not wake an old assignment after unrelated updates, but allows explicit
   expect(job().attempt).toBe(2);
   await queue.operate({ action: "retry", id: first.id });
   expect(job().state).toBe("completed");
+  db.close();
+});
+
+it("fences issue development as a writer and revokes grants when the configured base changes", async () => {
+  const { config, intent, sync, claim, queue, db, job, platform } = fixture("issue_assigned");
+  config.bindings[0]!.development = { base: "develop" };
+  intent.development = { baseBranch: "develop", configuredBase: "develop", title: "feature" };
+  intent.branch = "braid/issue-7";
+  await sync();
+  const writer = (await claim())!;
+  config.bindings[0]!.development = {};
+  queue.configure();
+  expect(job().state).toBe("stopping");
+  await queue.worker({
+    action: "finish",
+    id: writer.id,
+    lease: writer.lease,
+    result: { text: "proposal", files: [{ kind: "delete", path: "old.txt" }] },
+  });
+  expect(platform.publish).not.toHaveBeenCalled();
+  expect(job().state).toBe("stopped");
+  intent.development = { baseBranch: "main", configuredBase: null, title: "feature" };
+  intent.eventId = "new-assignment";
+  await sync();
+  const second = (await claim())!;
+  expect(second.intent.development?.baseBranch).toBe("main");
+  db.exec("UPDATE jobs SET until_ms=0");
+  expect(await claim("new-worker")).toBeNull();
+  expect(job().state).toBe("blocked");
   db.close();
 });

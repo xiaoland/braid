@@ -71,13 +71,22 @@
               <label
                 >事件<select id="event">
                   <option value="review_requested">PR 评审请求</option>
-                  <option value="issue_assigned">Issue 指派</option>
+                  <option value="issue_assigned">Issue 指派 · 仅讨论</option>
+                  <option value="develop">Issue 指派 · 开发并开 PR</option>
                   <option value="pull_request_assigned">PR 指派</option>
                 </select></label
               >
               <label
                 >目标用户或团队<input id="target" placeholder="example/reviewers" required
               /></label>
+            </div>
+            <div id="development" hidden>
+              <label
+                >开发基线分支<input id="base-branch" placeholder="留空使用仓库默认分支"
+              /></label>
+              <p>
+                有文件改动时，服务创建独立分支和草稿 PR，后续更新同一条 PR。无改动时只回复讨论。
+              </p>
             </div>
             <label>处理请求的 agent<select id="agent" required></select></label>
             <label

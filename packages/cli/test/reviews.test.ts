@@ -9,7 +9,7 @@ const request = {
   __typename: "ReviewRequestedEvent",
   id: "first",
   createdAt: "2026-12-01T10:00:00Z",
-  actor: { id: "u", login: "planner" },
+  actor: { __typename: "User", id: "u", login: "planner" },
   requestedReviewer: team,
 };
 const removed = { __typename: "ReviewRequestRemovedEvent", id: "removed", requestedReviewer: team };
@@ -80,7 +80,10 @@ it("does not attribute the current request to an older authorized actor", async 
     [request, removed],
     [request, { ...request, actor: null }],
     [request, { ...request, requestedReviewer: null }],
-    [request, { ...request, id: "next", actor: { login: "guest", id: "other" } }],
+    [
+      request,
+      { ...request, id: "next", actor: { __typename: "User", login: "guest", id: "other" } },
+    ],
     [{ ...request, requestedReviewer: { ...team, id: "T2" } }],
   ])
     expect((await read(history)).requests[0]?.matched).toBe(false);

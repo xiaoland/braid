@@ -3,7 +3,7 @@ import { sign } from "node:crypto";
 import { z } from "zod";
 import { buildContext } from "@braid/context";
 import { github, parse, readSnapshot, target } from "./github.ts";
-import { intents, type Intent } from "./source.ts";
+import { intents, type Intent, canWrite } from "./source.ts";
 import type { Configuration } from "./config.ts";
 
 export const fileChange = z
@@ -40,12 +40,54 @@ export interface Platform {
 
 export class GitHubRejected extends Error {}
 
-export function writePermission(event: Intent["event"], hasFiles: boolean) {
+export function writePermission(i: Pick<Intent, "event" | "development">, hasFiles: boolean) {
   if (hasFiles) {
-    if (event !== "pull_request_assigned") throw new Error("当前角色无分支写权限");
+    if (!canWrite(i)) throw new Error("当前角色无分支写权限");
     return "contents";
   }
-  return event === "issue_assigned" ? "issues" : "pull_requests";
+  return i.event === "issue_assigned" && !i.development?.replyOnPull ? "issues" : "pull_requests";
+}
+
+function destination(i: Intent) {
+  return i.development?.replyOnPull && i.development.pull ? i.development.pull.number : i.number;
+}
+
+export async function deliveryContext(query: ReturnType<typeof github>, i: Intent) {
+  const root = await readSnapshot(query, target(i.repository + "#" + i.number));
+  if (
+    root.id !== i.itemId ||
+    root.state === "closed" ||
+    (i.event === "issue_assigned") !== (root.kind === "issue")
+  )
+    throw new Error("GitHub 工作项已变化");
+  const pull = i.development?.pull;
+  let current = root;
+  if (root.kind === "pull_request" && i.originIssue) {
+    const source = await readSnapshot(query, target(i.repository + "#" + i.originIssue));
+    if (source.kind !== "issue") throw new Error("无法确认研发 Issue");
+    current = {
+      ...root,
+      issues: [source, ...root.issues.filter((issue) => issue.id !== source.id)],
+    };
+  }
+  if (pull) {
+    const pr = await readSnapshot(query, target(i.repository + "#" + pull.number));
+    if (
+      root.kind !== "issue" ||
+      pr.kind !== "pull_request" ||
+      pr.id !== pull.id ||
+      pr.state === "closed"
+    )
+      throw new Error("关联 PR 已变化");
+    // Closing references may lag and aren't guaranteed for non-default bases.
+    current = { ...pr, issues: [root, ...pr.issues.filter((issue) => issue.id !== root.id)] };
+  }
+  if (
+    current.kind === "pull_request" &&
+    (current.state === "merged" || current.head !== i.head || current.base !== i.base)
+  )
+    throw new Error("GitHub 工作项已变化");
+  return buildContext(current, { maxBytes: 524288 });
 }
 
 async function request(
@@ -73,6 +115,21 @@ async function request(
   return result;
 }
 
+type Access = "read" | "contents" | "pull_requests" | "issues" | "checkout" | "open_pull";
+export function permissions(mode: Access): Record<string, "read" | "write"> {
+  switch (mode) {
+    case "checkout":
+      return { contents: "read" };
+    case "read":
+      return { contents: "read", issues: "read", pull_requests: "read" };
+    // GitHub checks visibility of both refs on private repositories.
+    case "open_pull":
+      return { contents: "read", pull_requests: "write" };
+    default:
+      return { [mode]: "write" };
+  }
+}
+
 export function githubApp(id: string, keyFile: string): Platform {
   if (!/^\d+$/.test(id) || !keyFile) throw new Error("需要 BRAID_APP_ID 与 BRAID_APP_KEY_FILE");
   const key = readFileSync(keyFile);
@@ -88,10 +145,7 @@ export function githubApp(id: string, keyFile: string): Platform {
   }
   const cache = new Map<string, { token: string; until: number }>();
   let publisher = "";
-  async function access(
-    repository: string,
-    mode: "read" | "contents" | "pull_requests" | "issues" | "checkout" = "read",
-  ) {
+  async function access(repository: string, mode: Access = "read") {
     const cached = cache.get(repository + ":" + mode);
     if (mode === "read" && cached && cached.until > Date.now()) return cached.token;
     const installation = z
@@ -102,12 +156,7 @@ export function githubApp(id: string, keyFile: string): Platform {
       await (
         await request(jwt(), "/app/installations/" + installation.id + "/access_tokens", {
           repositories: [repository.split("/")[1]],
-          permissions:
-            mode === "checkout"
-              ? { contents: "read" }
-              : mode === "read"
-                ? { contents: "read", issues: "read", pull_requests: "read" }
-                : { [mode]: "write" },
+          permissions: permissions(mode),
         })
       ).json(),
     );
@@ -118,7 +167,8 @@ export function githubApp(id: string, keyFile: string): Platform {
       });
     return data.token;
   }
-  const issuePath = (i: Intent) => "/repos/" + i.repository + "/issues/" + i.number + "/comments";
+  const issuePath = (i: Intent) =>
+    "/repos/" + i.repository + "/issues/" + destination(i) + "/comments";
   const reviewPath = (i: Intent) => "/repos/" + i.repository + "/pulls/" + i.number + "/reviews";
   return {
     async updated(repository, since) {
@@ -151,15 +201,7 @@ export function githubApp(id: string, keyFile: string): Platform {
     },
     async material(i, checkout) {
       const token = await access(i.repository);
-      const snapshot = await readSnapshot(github(token), target(i.repository + "#" + i.number));
-      if (
-        snapshot.id !== i.itemId ||
-        snapshot.state === "closed" ||
-        (snapshot.kind === "pull_request" &&
-          (snapshot.state === "merged" || snapshot.head !== i.head || snapshot.base !== i.base))
-      )
-        throw new Error("GitHub 工作项已变化");
-      const context = await buildContext(snapshot, { maxBytes: 524288 });
+      const context = await deliveryContext(github(token), i);
       return {
         revision: context.revision,
         text: context.text,
@@ -167,9 +209,11 @@ export function githubApp(id: string, keyFile: string): Platform {
       };
     },
     async publish(i, marker, result) {
-      const token = await access(i.repository, writePermission(i.event, result.files.length > 0));
       const body = result.text + "\n\n" + marker;
+      const token = await access(i.repository, writePermission(i, result.files.length > 0));
       if (result.files.length) {
+        const create = i.development && !i.development.pull ? i.development : undefined;
+        const pullToken = create ? await access(i.repository, "open_pull") : "";
         const fileChanges = {
           additions: result.files.flatMap((f) =>
             f.kind === "write" ? [{ path: f.path, contents: f.contents }] : [],
@@ -179,18 +223,40 @@ export function githubApp(id: string, keyFile: string): Platform {
         const input = {
           branch: { repositoryNameWithOwner: i.repository, branchName: i.branch },
           expectedHeadOid: i.head,
-          message: { headline: "Braid · PR #" + i.number, body },
+          message: { headline: "Braid · " + (i.development ? "Issue #" : "PR #") + i.number, body },
           fileChanges,
         };
-        const response = await request(token, "/graphql", {
-          query:
-            "mutation($input:CreateCommitOnBranchInput!){createCommitOnBranch(input:$input){commit{url}}}",
-          variables: { input },
-        });
-        return parse(
-          await response.json(),
-          z.object({ createCommitOnBranch: z.object({ commit: z.object({ url: z.url() }) }) }),
-        ).createCommitOnBranch.commit.url;
+        if (create) {
+          await request(token, "/repos/" + i.repository + "/git/refs", {
+            ref: "refs/heads/" + i.branch,
+            sha: i.head,
+          });
+        }
+        try {
+          const response = await request(token, "/graphql", {
+            query:
+              "mutation($input:CreateCommitOnBranchInput!){createCommitOnBranch(input:$input){commit{url}}}",
+            variables: { input },
+          });
+          const url = parse(
+            await response.json(),
+            z.object({ createCommitOnBranch: z.object({ commit: z.object({ url: z.url() }) }) }),
+          ).createCommitOnBranch.commit.url;
+          if (!create) return url;
+          const opened = await request(pullToken, "/repos/" + i.repository + "/pulls", {
+            head: i.branch,
+            base: create.baseBranch,
+            draft: true,
+            title: create.title.trim().slice(0, 220) || "Issue #" + i.number,
+            body: "Closes #" + i.number + "\n\n" + body,
+          });
+          return z.object({ html_url: z.url() }).parse(await opened.json()).html_url;
+        } catch (error) {
+          // A branch already exists. Even a definite refusal on a later step
+          // must not re-run the agent and blindly push the same changes.
+          if (create) throw new Error("请核对 " + i.branch + " 的提交和 PR", { cause: error });
+          throw error;
+        }
       }
       const review = i.event === "review_requested";
       const response = await request(
@@ -202,6 +268,36 @@ export function githubApp(id: string, keyFile: string): Platform {
     },
     async receipt(i, marker, commit) {
       const token = await access(i.repository);
+      if (commit && i.development && !i.development.pull) {
+        const head = i.repository.split("/")[0] + ":" + i.branch;
+        const response = await request(
+          token,
+          "/repos/" +
+            i.repository +
+            "/pulls?state=all&per_page=100&head=" +
+            encodeURIComponent(head),
+        );
+        const pulls = z
+          .array(
+            z.object({
+              html_url: z.url(),
+              user: z.object({ login: z.string() }).nullable(),
+              body: z.string().nullable(),
+              head: z.object({ ref: z.string() }),
+              base: z.object({ ref: z.string() }),
+            }),
+          )
+          .parse(await response.json());
+        return (
+          pulls.find(
+            (p) =>
+              p.user?.login === publisher &&
+              p.head.ref === i.branch &&
+              p.base.ref === i.development?.baseBranch &&
+              p.body?.trimEnd().endsWith(marker),
+          )?.html_url ?? null
+        );
+      }
       if (commit) {
         const response = await request(
           token,

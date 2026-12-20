@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { target } from "./github.ts";
 import { z } from "zod";
 import { resolveEvent, type Configuration, type Agent } from "./config.ts";
-import { identity, type Intent } from "./source.ts";
+import { canWrite, identity, type Intent } from "./source.ts";
 import { GitHubRejected, outcome, type Platform, type Material } from "./platform.ts";
 
 const name = z.string().regex(/^[a-zA-Z0-9][\w.-]{0,63}$/);
@@ -43,6 +43,11 @@ const timeout = 60000;
 function plan(config: Configuration, intent: Intent) {
   const route = resolveEvent(config, intent);
   if (!route.matched) return null;
+  if (
+    (route.development ? (route.development.base ?? null) : undefined) !==
+    intent.development?.configuredBase
+  )
+    return null;
   return { intent, agent: config.agents.find((a) => a.name === route.agent)! };
 }
 
@@ -125,8 +130,8 @@ export function fleet(
           identity(i),
           JSON.stringify(p),
           config.version,
-          item,
-          Number(i.event === "pull_request_assigned"),
+          i.repository + "#" + i.number,
+          Number(canWrite(i)),
           p.agent.runtime,
         );
       count += Number(insert.changes);
@@ -170,6 +175,8 @@ export function fleet(
       jobs: db
         .prepare(`SELECT id,version,work_item AS item,json_extract(plan,'$.intent.event') AS event,
       json_extract(plan,'$.intent.head') AS head,json_extract(plan,'$.agent.name') AS agent,
+      json_extract(plan,'$.intent.development.baseBranch') AS baseBranch,
+      json_extract(plan,'$.intent.development.pull.number') AS pull,
       state,node,attempt,note,url,result FROM jobs ORDER BY state IN ('queued','running','stopping','blocked','publishing','uncertain') DESC,id DESC LIMIT 100`)
         .all(),
     };
@@ -235,7 +242,11 @@ export function fleet(
        AND q.runtime IN (SELECT value FROM json_each(?))
        AND NOT EXISTS(SELECT 1 FROM jobs a WHERE
         (a.state IN ('running','stopping') AND a.node=?) OR
-        (a.work_item=q.work_item AND a.state IN ('running','stopping','blocked','publishing','uncertain')))
+        ((a.work_item=q.work_item OR (
+           json_extract(q.plan,'$.intent.branch')<>'' AND
+           json_extract(q.plan,'$.intent.repositoryId')=json_extract(a.plan,'$.intent.repositoryId') AND
+           json_extract(q.plan,'$.intent.branch')=json_extract(a.plan,'$.intent.branch')
+         )) AND a.state IN ('running','stopping','blocked','publishing','uncertain')))
        ORDER BY q.id LIMIT 1) RETURNING *`)
         .get(
           randomUUID(),
@@ -320,7 +331,14 @@ export function fleet(
         settle(pending, "completed", "", url);
       } catch (error) {
         if (error instanceof GitHubRejected) settle(pending, "failed", reason(error));
-        else settle(pending, "uncertain", "未确认写回结果。请核对回执，禁止直接重发。");
+        else
+          settle(
+            pending,
+            "uncertain",
+            i.development && !i.development.pull && input.result.files.length
+              ? "PR 尚未确认，请核对 " + i.branch + " 的提交和 PR，禁止直接重发。"
+              : "未确认写回结果。请核对回执，禁止直接重发。",
+          );
       }
     }
     return true;

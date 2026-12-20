@@ -39,7 +39,11 @@ export async function checkout(dir: string, work: Work, signal: AbortSignal) {
   const { intent: i } = work;
   if (!i.head) return;
   await git(dir, ["init", "--quiet"], signal);
-  const refs = ["+refs/pull/" + i.number + "/head:refs/braid/head"];
+  const refs = [
+    i.development && !i.development.pull
+      ? "+refs/heads/" + i.development.baseBranch + ":refs/braid/head"
+      : "+refs/pull/" + (i.development?.pull?.number ?? i.number) + "/head:refs/braid/head",
+  ];
   if (i.event === "review_requested") refs.push(i.base + ":refs/braid/base");
   await git(
     dir,
@@ -55,7 +59,7 @@ export async function checkout(dir: string, work: Work, signal: AbortSignal) {
     work.gitToken,
   );
   if ((await git(dir, ["rev-parse", "refs/braid/head"], signal)).trim() !== i.head)
-    throw new Error("检出时 PR 已更新");
+    throw new Error("检出时分支已更新");
   await git(dir, ["checkout", "--quiet", "--detach", i.head], signal);
   work.gitToken = "";
   if (i.event === "review_requested") {

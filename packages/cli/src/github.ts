@@ -4,6 +4,23 @@ import { z } from "zod";
 type Variables = Record<string, string | number>;
 export type Query = (query: string, variables: Variables) => Promise<unknown>;
 
+// GraphQL exposes a Bot by slug, REST and binding declarations use slug[bot].
+// Never conflate that principal with the human who owns the same login.
+export const actor = z
+  .object({
+    __typename: z.string(),
+    login: z.string().min(1),
+    id: z.string().min(1).optional(),
+  })
+  .nullable()
+  .transform((a) => {
+    if (!a || (a.__typename !== "User" && a.__typename !== "Bot")) return null;
+    return {
+      ...a,
+      login: a.__typename === "Bot" && !a.login.endsWith("[bot]") ? a.login + "[bot]" : a.login,
+    };
+  });
+
 export function github(token: string): Query {
   return async (query, variables) => {
     const response = await fetch("https://api.github.com/graphql", {
@@ -74,16 +91,16 @@ export function parse<T>(response: unknown, schema: z.ZodType<T>): T {
 }
 
 const id = z.string().min(1);
-const actor = z.object({ login: id });
+const profile = z.object({ login: id });
 const message = z.object({
   id,
-  author: actor.nullable(),
+  author: profile.nullable(),
   bodyText: z.string(),
   isMinimized: z.boolean(),
 });
 const messageFields = "id author{login} bodyText isMinimized";
 const labels = connection("labels", "name", z.object({ name: z.string() }));
-const assignees = connection("assignees", "login", actor);
+const assignees = connection("assignees", "login", profile);
 const comments = connection("comments", messageFields, message);
 const reviews = connection(
   "reviews",
@@ -121,7 +138,7 @@ const item = z.object({
   repository: z.object({ nameWithOwner: id }),
   title: z.string(),
   bodyText: z.string(),
-  author: actor.nullable(),
+  author: profile.nullable(),
   labels: labels.schema,
   assignees: assignees.schema,
   comments: comments.schema,

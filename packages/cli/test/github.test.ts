@@ -163,3 +163,48 @@ it("aborts on repeated cursors or when an earlier page changes during pagination
     id ? { data: { node: { page: page([]) } } } : root({ ...first, bodyText: String(++revision) });
   await expect(readSnapshot(changed, location)).rejects.toThrow("内容已变化");
 });
+
+it("includes the source Issue once for delivery and review even before GitHub resolves a closing link", async () => {
+  const { deliveryContext } = await import("../src/platform.ts");
+  const base = {
+    repository: "demo/api",
+    itemId: "I",
+    number: 7,
+    base: "b",
+    head: "h",
+    branch: "braid/issue-7",
+    repositoryId: "r",
+    actorId: "a",
+    actor: "alice",
+    target: "worker",
+    targetId: "w",
+    eventId: "e",
+    assignment: "a",
+    createdAt: "2026-12-01T10:00:00Z",
+  };
+  const developer = {
+    ...base,
+    event: "issue_assigned" as const,
+    development: {
+      baseBranch: "develop",
+      configuredBase: "develop",
+      title: issue.title,
+      pull: { number: 9, id: "P" },
+    },
+  };
+  const reviewer = {
+    ...base,
+    event: "review_requested" as const,
+    number: 9,
+    itemId: "P",
+    originIssue: 7,
+  };
+  for (const linked of [page([]), page([issue])]) {
+    const query: Query = async (_query, v) =>
+      root(v.number === 7 ? issue : { ...pr, closingIssuesReferences: linked });
+    const given = await deliveryContext(query, developer);
+    expect(given.text.match(/方案 A/g)).toHaveLength(1);
+    expect((await deliveryContext(query, reviewer)).revision).toBe(given.revision);
+    await expect(deliveryContext(query, { ...developer, head: "old" })).rejects.toThrow();
+  }
+});

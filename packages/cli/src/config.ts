@@ -28,6 +28,26 @@ const binding = route.extend({
   agent: name,
   allow: z.array(login).min(1, "请至少允许一名发起人"),
   enabled: z.boolean().default(true),
+  development: z
+    .strictObject({
+      base: z
+        .string()
+        .trim()
+        .min(1)
+        .max(240)
+        .regex(/^[\p{L}\p{N}_][\p{L}\p{N}._/-]*$/u, "请填写分支短名")
+        .refine(
+          (s) =>
+            !s.includes("..") &&
+            !s.startsWith("refs/") &&
+            s
+              .split("/")
+              .every((p) => p && !p.startsWith(".") && !p.endsWith(".") && !p.endsWith(".lock")),
+          "无效的基线分支",
+        )
+        .optional(),
+    })
+    .optional(),
 });
 export const event = route.extend({ actor: login });
 export type EventInput = z.infer<typeof event>;
@@ -51,6 +71,8 @@ export const configuration = z
     }
     const seen = new Map<string, string>();
     for (const b of bindings) {
+      if (b.development && b.event !== "issue_assigned")
+        ctx.addIssue({ code: "custom", message: "仅 Issue 指派可启用开发权限。" });
       if (!names.has(b.agent))
         ctx.addIssue({ code: "custom", message: "找不到 agent，请先定义 " + b.agent });
       if (b.event !== "review_requested" && b.target.includes("/"))
@@ -74,5 +96,11 @@ export function resolveEvent(config: Configuration, input: EventInput) {
   if (!binding.allow.includes(input.actor))
     return { matched: false, reason: "发起人不在允许名单内。" } as const;
   const agent = config.agents.find((a) => a.name === binding.agent)!;
-  return { matched: true, agent: agent.name, runtime: agent.runtime, model: agent.model } as const;
+  return {
+    matched: true,
+    agent: agent.name,
+    runtime: agent.runtime,
+    model: agent.model,
+    ...(binding.development ? { development: binding.development } : {}),
+  } as const;
 }

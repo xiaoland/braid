@@ -8,6 +8,7 @@ import { controlClient } from "./client.ts";
 import type { Work } from "./fleet.ts";
 import { outcome } from "./platform.ts";
 import { changes, checkout } from "./workspace.ts";
+import { canWrite } from "./source.ts";
 
 async function runtimeFor(kind: "codex" | "pi") {
   if (kind === "codex") return codexRuntime;
@@ -49,7 +50,7 @@ export function checkoutLinks(text: string, cwd: string, reviewBase?: string) {
 export async function generate(work: Work, cwd: string, home: string, signal: AbortSignal) {
   const agent = work.agent,
     i = work.intent;
-  const writer = i.event === "pull_request_assigned";
+  const writer = canWrite(i);
   const env: Record<string, string | null> = Object.fromEntries(
     Object.keys(process.env).map((k) => [k, null]),
   );
@@ -78,7 +79,16 @@ export async function generate(work: Work, cwd: string, home: string, signal: Ab
   if (installation?.kind !== "available")
     throw new Error("找不到 " + agent.runtime + " 可执行程序");
   const task = writer
-    ? "在当前工作区实现 PR 的请求。只编辑普通文件，不提交，不推送。"
+    ? [
+        i.development
+          ? "你负责这个 Issue 的研发交付。" +
+            (i.development.pull
+              ? "继续已有 PR，核对评审和未解决的讨论。"
+              : "当前检出已配置的基线。")
+          : "在当前工作区实现 PR 的请求。",
+        "先查清现有实现。需求明确就完成修改并实际验证，说明结果和局限。仅讨论、需要用户决策或缺少必要条件时，保持工作区不变并说明问题。",
+        "只编辑普通文件，不提交、不推送、不创建 PR。服务会把所有文件改动作为一次提交写入开发分支，首次交付时创建关联 PR。无文件变更时只发表回复。",
+      ].join("\n")
     : i.head
       ? "只读评审本次提交。已附基线与该提交的差异。仅输出评审意见。"
       : "只讨论 Issue。直接给出可以发布的回复，不执行本机操作。";
@@ -105,7 +115,14 @@ export async function generate(work: Work, cwd: string, home: string, signal: Ab
     signal.throwIfAborted();
     const response = await promptAndWait(
       session,
-      "GitHub " + (i.head ? "PR " : "Issue ") + i.repository + "#" + i.number + "\n" + work.text,
+      "GitHub " +
+        (i.event === "issue_assigned" ? "Issue " : "PR ") +
+        i.repository +
+        "#" +
+        i.number +
+        (i.development?.pull ? " · PR #" + i.development.pull.number : "") +
+        "\n" +
+        work.text,
       { signal, timeoutMs: 1800000 },
     );
     if (response.kind !== "ended" || response.outcome.kind !== "completed")
@@ -166,10 +183,7 @@ export async function runWorker(
       await checkout(dir, work, signal);
       const text = await generate(work, dir, home, signal);
       signal.throwIfAborted();
-      const files =
-        work.intent.event === "pull_request_assigned"
-          ? await changes(dir, work.intent.head, signal)
-          : [];
+      const files = canWrite(work.intent) ? await changes(dir, work.intent.head, signal) : [];
       const result = outcome.parse({ text, files });
       const accepted = await send<boolean>({ action: "finish", id, lease, result });
       console.log(

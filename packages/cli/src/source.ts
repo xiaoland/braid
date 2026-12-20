@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { type Configuration, type EventInput, event, resolveEvent } from "./config.ts";
-import { parse, type Query, type target } from "./github.ts";
+import { actor, parse, type Query, type target } from "./github.ts";
 import { reviewRequests } from "./reviews.ts";
+import { developmentIntent, type Development } from "./development.ts";
 
 export type Intent = EventInput & {
   number: number;
@@ -15,7 +16,12 @@ export type Intent = EventInput & {
   head: string;
   base: string;
   branch: string;
+  development?: Development;
+  originIssue?: number;
 };
+export function canWrite(i: Pick<Intent, "event" | "development">) {
+  return i.event === "pull_request_assigned" || (i.event === "issue_assigned" && !!i.development);
+}
 export function identity(intent: Intent) {
   return JSON.stringify([
     intent.repositoryId,
@@ -27,7 +33,6 @@ export function identity(intent: Intent) {
 }
 const id = z.string().min(1);
 const login = z.object({ id, login: id });
-const actor = z.object({ id: id.optional(), login: id }).nullable();
 const assignee = z.object({ id: id.optional() }).nullable();
 const change = z.discriminatedUnion("__typename", [
   z.object({
@@ -61,9 +66,10 @@ const repo = z.object({
   nameWithOwner: id,
   defaultBranchRef: z.object({ name: id }).nullable(),
   issueOrPullRequest: z.discriminatedUnion("__typename", [
-    common.extend({ __typename: z.literal("Issue") }),
+    common.extend({ __typename: z.literal("Issue"), title: z.string().optional() }),
     common.extend({
       __typename: z.literal("PullRequest"),
+      author: actor.optional(),
       headRefName: id,
       headRefOid: id,
       baseRefOid: id,
@@ -76,16 +82,16 @@ const fields = `id state assignees(first:100){nodes{id login} pageInfo{hasNextPa
 timelineItems(last:100,before:$before,itemTypes:[ASSIGNED_EVENT,UNASSIGNED_EVENT,ISSUE_COMMENT]){
   pageInfo{hasPreviousPage startCursor}
   nodes{__typename
-    ...on AssignedEvent{id createdAt actor{login ...on Node{id}} assignee{...on User{id}}}
+    ...on AssignedEvent{id createdAt actor{__typename login ...on Node{id}} assignee{...on User{id}}}
     ...on UnassignedEvent{id assignee{...on User{id}}}
-    ...on IssueComment{id createdAt body isMinimized author{login ...on Node{id}}}
+    ...on IssueComment{id createdAt body isMinimized author{__typename login ...on Node{id}}}
   }
 }`;
 const document = `query Intent($owner:String!, $name:String!, $number:Int!,$before:String){
  repository(owner:$owner,name:$name){id nameWithOwner defaultBranchRef{name}
   issueOrPullRequest(number:$number){__typename
-    ...on Issue{${fields}}
-    ...on PullRequest{${fields} headRefName headRefOid baseRefName baseRefOid headRepository{id}}
+    ...on Issue{${fields} title}
+    ...on PullRequest{${fields} author{__typename login} headRefName headRefOid baseRefName baseRefOid headRepository{id}}
   }
  }
 }`;
@@ -97,7 +103,8 @@ export async function intents(
   location: ReturnType<typeof target>,
   config: Configuration,
   publisher: string,
-) {
+  fromPull = false,
+): Promise<Intent[]> {
   const { repository: r } = parse(await query(document, location), z.object({ repository: repo }));
   const item = r.issueOrPullRequest,
     repository = r.nameWithOwner.toLowerCase();
@@ -105,6 +112,14 @@ export async function intents(
   if (item.state !== "OPEN" || repository !== (location.owner + "/" + location.name).toLowerCase())
     return result;
   const pr = item.__typename === "PullRequest" ? item : null;
+  if (fromPull && pr) return [];
+  const origin =
+    pr &&
+    pr.headRepository?.id === r.id &&
+    pr.author?.__typename === "Bot" &&
+    pr.author.login.toLowerCase() === publisher.toLowerCase() &&
+    /^braid\/issue-([1-9]\d{0,9})$/.exec(pr.headRefName);
+  const originIssue = origin && Number(origin[1]) <= 2147483647 ? Number(origin[1]) : undefined;
   const common = {
     repository,
     repositoryId: r.id,
@@ -113,6 +128,7 @@ export async function intents(
     head: pr?.headRefOid ?? "",
     base: pr?.baseRefOid ?? "",
     branch: pr?.headRefName ?? "",
+    ...(originIssue ? { originIssue } : {}),
   };
   const eligible = (actor: string) => actor.toLowerCase() !== publisher.toLowerCase();
   if (
@@ -208,7 +224,8 @@ export async function intents(
       target: user.login,
       actor: assignment.actor.login,
     });
-    if (!eligible(input.actor) || !resolveEvent(config, input).matched) continue;
+    const resolved = resolveEvent(config, input);
+    if (!eligible(input.actor) || !resolved.matched) continue;
     const intent = {
       ...common,
       ...input,
@@ -236,7 +253,36 @@ export async function intents(
           createdAt: c.createdAt,
         });
     }
-    result.push(intent);
+    if (resolved.development && item.__typename === "Issue") {
+      const dev = await developmentIntent(
+        query,
+        intent,
+        item.title ?? "",
+        resolved.development,
+        config,
+        publisher,
+      );
+      if (dev) result.push(dev);
+    } else result.push(intent);
+  }
+  // A PR created for an assigned Issue can receive follow-ups on the PR itself.
+  // The branch name only locates the Issue. Re-check both objects and the live assignment.
+
+  if (
+    originIssue &&
+    config.bindings.some((b) => b.development && b.repository === repository && b.enabled) &&
+    !result.some((i) => i.event === "pull_request_assigned")
+  ) {
+    const linked = await intents(
+      query,
+      { ...location, number: originIssue },
+      config,
+      publisher,
+      true,
+    );
+    result.push(
+      ...linked.filter((i) => i.development?.pull?.id === item.id && i.development.replyOnPull),
+    );
   }
   return result;
 }

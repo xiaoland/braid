@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { event, resolveEvent, type Configuration } from "./config.ts";
-import { parse, type Query, type target } from "./github.ts";
+import { actor, parse, type Query, type target } from "./github.ts";
 
 // Request and event IDs have different meanings. Read both in one response.
 // The active list is authoritative. History supplies attribution, never new work.
@@ -12,7 +12,7 @@ const document = `query Review($owner:String!, $name:String!, $number:Int!){
       reviewRequests(first:100) { nodes { id requestedReviewer { ...Target } } pageInfo { hasNextPage } }
       timelineItems(last:100,itemTypes:[REVIEW_REQUESTED_EVENT,REVIEW_REQUEST_REMOVED_EVENT]){
         nodes { __typename
-          ... on ReviewRequestedEvent { id createdAt actor { login ... on Node { id } } requestedReviewer { ...Target } }
+          ... on ReviewRequestedEvent { id createdAt actor { __typename login ... on Node { id } } requestedReviewer { ...Target } }
           ... on ReviewRequestRemovedEvent { id requestedReviewer { ...Target } }
         }
       }
@@ -43,7 +43,7 @@ const change = z.discriminatedUnion("__typename", [
   common.extend({
     __typename: z.literal("ReviewRequestedEvent"),
     createdAt: z.iso.datetime(),
-    actor: z.object({ id: id.optional(), login: id }).nullable(),
+    actor,
   }),
   common.extend({ __typename: z.literal("ReviewRequestRemovedEvent") }),
 ]);
@@ -83,7 +83,11 @@ export async function reviewRequests(
     if (!person || person.__typename === "Mannequin")
       return { requestId, matched: false, reason: "无法确认评审对象。" };
     const target =
-      person.__typename === "Team" ? person.organization.login + "/" + person.slug : person.login;
+      person.__typename === "Team"
+        ? person.organization.login + "/" + person.slug
+        : person.__typename === "Bot" && !person.login.endsWith("[bot]")
+          ? person.login + "[bot]"
+          : person.login;
     const info = { requestId, target, targetId: person.id };
     if (state !== "OPEN") return { ...info, matched: false, reason: "PR 已关闭或合并。" };
     // A more recent hidden event could be a removal or a new request for the same reviewer.

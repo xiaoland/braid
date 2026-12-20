@@ -47,9 +47,18 @@ export BRAID_ADMIN_TOKEN
 {
   "version": 0,
   "agents": [
+    { "name": "developer", "runtime": "codex", "model": "gpt-6.2-sol", "instructions": "调研现有实现，完成需求并验证。遇到需要开发者决定的问题，先提问。" },
     { "name": "reviewer", "runtime": "codex", "model": "gpt-6.2-sol", "instructions": "检查变更可能导致的回归。" }
   ],
   "bindings": [
+    {
+      "repository": "example/api",
+      "event": "issue_assigned",
+      "target": "maintainer",
+      "agent": "developer",
+      "allow": ["maintainer", "assistant[bot]"],
+      "development": {}
+    },
     {
       "repository": "example/api",
       "event": "review_requested",
@@ -74,13 +83,22 @@ export BRAID_ADMIN_TOKEN
 
 服务在专用目录的 `braid-control.sqlite3` 中保存每次配置快照。角色说明和导出文件均为明文，不要填入密钥。管理 API 的 JSON 请求上限为 1 MiB。匹配预览接受 `issue_assigned`、`pull_request_assigned` 和 `review_requested`，只有评审请求可指定团队。模拟输入不证明真实身份或运行时可用性，匹配成功不会接收 webhook、启动会话或发布评审。
 
+## 从 Issue 开始开发
+
+在管理台选择「Issue 指派 · 开发并开 PR」。对应的 JSON 是上例中的 `development: {}`，基线默认为仓库默认分支。若要面向维护分支，填入分支短名，例如 `"development": {"base": "release/2.x"}`。省略 `development` 时只讨论，已有绑定保持原权限。
+
+1. 允许名单中的开发者或个人助手创建需求，指派给 `target`。服务确认的是指派人和当前指派，正文里的账号、命令和分支名不能授予权限。
+2. 节点从固定的基线提交独立检出，调研、实现和验证。无文件变更时服务只回复。启用发布后，有改动时服务创建 `braid/issue-<编号>`，提交代码并开草稿 PR，在说明中引用原 Issue。基线分支保持不变。
+3. 可单独请求评审。要继续开发，在原 Issue 或该 PR 的普通评论里用 `@braid` 开头提出要求。保留 Issue 的指派即可。新会话同时读取需求、PR、评审和线程，在原 PR 的当前提交上修改。评审意见、推送和普通留言不会自行触发开发。
+4. 续办要求同仓库、同发布 App、同基线、同开发分支且仅有一个匹配的开放 PR。仅有同名分支时不会接管。PR 入口核对最近 100 条普通评论。发布中断时先核对远端分支、提交、PR 和任务回执，再用 `braid check` 确认，避免重复交付。
+
 ## 检查真实 PR 上的评审请求
 
 `braid reviews 'owner/repo#123'` 同时需要本机管理服务和 GitHub 读取权限。命令先取当前配置，再查询 GitHub 上仍有效的请求。它以用户或团队的节点 ID 关联最近 100 条请求和撤回记录，输出配置版本、PR 的 base 和 head、请求及事件标识和匹配结果。仓库和登录名用于绑定预览。请求已撤回时不会根据历史事件重新创建。当前请求超过 100 条会报错，无法判断最近一次发起人时不匹配。读取结束后的变化不会自动更新，结果仅供检查。
 
 ## 接通 GitHub
 
-在目标仓库安装专用 GitHub App。读取上下文需要仓库内容、Issue 和 PR 的读权限。按实际需要再授予对应写权限。Issue 回复需要 Issues 写，PR 评论和评审需要 Pull requests 写，提交代码需要 Contents 写。节点检出用的临时令牌只读单个仓库的内容。服务通过 GitHub API 主动读取，不需要公网入口或 webhook。
+在目标仓库安装专用 GitHub App。读取上下文需要仓库内容、Issue 和 PR 的读权限。按实际需要再授予对应写权限。Issue 回复需要 Issues 写，PR 评论和评审需要 Pull requests 写，建分支和提交代码需要 Contents 写。创建草稿 PR 的令牌同时需要 Contents 读和 Pull requests 写。请确认仓库支持草稿 PR。节点检出用的临时令牌只读单个仓库的内容。服务通过 GitHub API 主动读取，不需要公网入口或 webhook。
 
 在只允许运维人员访问的服务账户下设置以下环境变量。两个令牌应分别随机生成。管理令牌只给管理员。工作令牌只在受信节点和控制端之间共享。
 

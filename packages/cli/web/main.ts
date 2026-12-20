@@ -16,7 +16,7 @@ let editingAgent: Agent | undefined;
 let pending = false;
 let revision = 0;
 const labels = {
-  issue_assigned: "Issue 指派",
+  issue_assigned: "Issue 讨论",
   pull_request_assigned: "PR 指派",
   review_requested: "PR 评审请求",
 };
@@ -82,6 +82,7 @@ function invalidate() {
 }
 function resetBinding() {
   form("binding").reset();
+  el("development").hidden = true;
   editing = undefined;
   el("binding-title").textContent = "新增绑定";
   invalidate();
@@ -95,6 +96,9 @@ function resetAgent() {
 function editBinding(b: Binding) {
   editing = b;
   for (const key of ["repository", "event", "target", "agent"] as const) field(key).value = b[key];
+  if (b.development) field("event").value = "develop";
+  field("base-branch").value = b.development?.base ?? "";
+  el("development").hidden = !b.development;
   field("allow").value = b.allow.join(", ");
   el("binding-title").textContent = b.enabled ? "修改绑定" : "修改绑定（已暂停）";
   field("repository").focus();
@@ -127,7 +131,10 @@ function render() {
     ...state.bindings.map((b) => {
       const others = state.bindings.filter((item) => item !== b);
       return row(
-        b.repository + " · " + labels[b.event] + (b.enabled ? "" : "（已暂停）"),
+        b.repository +
+          " · " +
+          (b.development ? "Issue 开发 → " + (b.development.base || "默认分支") : labels[b.event]) +
+          (b.enabled ? "" : "（已暂停）"),
         "@" + b.target + " → " + b.agent + " · 允许发起 " + b.allow.join(", "),
         action("编辑", () => editBinding(b)),
         action(
@@ -177,7 +184,10 @@ function render() {
 function candidate() {
   const binding: Binding = {
     repository: value("repository"),
-    event: value("event") as Binding["event"],
+    event: value("event") === "develop" ? "issue_assigned" : (value("event") as Binding["event"]),
+    ...(value("event") === "develop"
+      ? { development: value("base-branch") ? { base: value("base-branch") } : {} }
+      : {}),
     target: value("target").replace(/^@/, ""),
     allow: value("allow")
       .split(/[,，]/)
@@ -205,6 +215,9 @@ form("login").onsubmit = (e) => {
 el("cancel-binding").onclick = resetBinding;
 el("cancel-agent").onclick = resetAgent;
 form("binding").oninput = invalidate;
+field("event").onchange = () => {
+  el("development").hidden = value("event") !== "develop";
+};
 field("actor").oninput = invalidate;
 form("binding").onsubmit = async (e) => {
   e.preventDefault();
@@ -244,7 +257,10 @@ el("preview").onclick = async () => {
           " · " +
           result.runtime +
           " · " +
-          (result.model || "运行时默认模型"),
+          (result.model || "运行时默认模型") +
+          (result.development
+            ? " · 允许从 " + (result.development.base || "默认分支") + " 开发并创建 PR"
+            : ""),
       );
     else output("result", "忽略请求。" + result.reason, true);
   } catch (error) {
@@ -312,6 +328,8 @@ interface Status {
     url: string | null;
     result: string | null;
     head: string;
+    baseBranch: string | null;
+    pull: number | null;
   }[];
 }
 const states: Record<string, string> = {
@@ -398,7 +416,16 @@ async function refresh() {
           );
         const item = row(
           "#" + j.id + " · " + j.item + " · " + (states[j.state] ?? j.state),
-          [labels[j.event], j.agent, "v" + j.version, j.node, j.head.slice(0, 8), j.note]
+          [
+            j.baseBranch
+              ? "Issue 开发 · " + (j.pull ? "PR #" + j.pull : j.baseBranch)
+              : labels[j.event],
+            j.agent,
+            "v" + j.version,
+            j.node,
+            j.head.slice(0, 8),
+            j.note,
+          ]
             .filter(Boolean)
             .join(" · "),
           ...controls,
