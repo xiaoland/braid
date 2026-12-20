@@ -1,6 +1,6 @@
 # @braid/context
 
-用当前 Issue 或 PR 快照生成一份可比较的工作记忆。这个 TypeScript 原型只消费已经读齐、经过规范化的数据，运行时依赖为零。开发环境使用 Node.js 24 和 pnpm 11。包尚未发布。
+用当前 Issue 或 PR 快照生成一份可比较的工作记忆。这个 TypeScript 原型只消费已经读齐、经过规范化的数据，运行时依赖为零。SDK 已在 Node.js 24 和 26 上验证。[整个工作区](../README.md)使用 Node.js 26 和 pnpm 11。包尚未发布。
 
 ```ts
 import { buildContext, compareContext, type Issue } from "@braid/context";

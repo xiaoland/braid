@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { scriptedRuntime } from "@botiverse/oar/testing";
-import { promptAndWait } from "@botiverse/oar";
+import { promptAndWait } from "@botiverse/oar/observe";
 import {
   buildContext,
   compareContext,
@@ -52,7 +52,7 @@ const runtime = scriptedRuntime({
   },
 });
 const installed = await runtime.installation?.();
-assert.equal(installed?.kind, "available");
+if (installed?.kind !== "available") throw new Error("Unavailable runtime");
 const available = installed;
 const ids = new Set<string>();
 async function run(snapshot: PullRequest, maxBytes = 4096) {
@@ -61,7 +61,7 @@ async function run(snapshot: PullRequest, maxBytes = 4096) {
   try {
     ids.add(session.id);
     const result = await promptAndWait(session, context.text);
-    assert.equal(result.kind, "ended");
+    if (result.kind !== "ended") throw new Error(result.kind);
     return { context, outcome: result.outcome.kind, text: result.text };
   } finally {
     await session.dispose();

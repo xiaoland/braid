@@ -21,6 +21,8 @@
   <a href="#documentation">Documentation</a>
 </p>
 
+> [TypeScript 预览版](packages/README.md) 已支持单文件 CLI 和独立 Context SDK。下文仍描述当前 Rust 版本。
+
 ## Why Braid
 
 A software task does not evolve like a chat transcript. Requirements are rewritten. Decisions are reversed. Reviews are resolved. Work continues across days, people, and agent sessions.
