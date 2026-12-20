@@ -25,7 +25,7 @@ const current = await buildContext({ ...issue, body: "只支持 JSON" }, budget)
 
 console.log(current.text);
 console.log(compareContext(previous.manifest, current.manifest).changed);
-// [["forge", "example/api", "issue", "17"]]
+// [["forge", "example/api", "issue", "node-123"]]
 ```
 
 ## 输入和输出

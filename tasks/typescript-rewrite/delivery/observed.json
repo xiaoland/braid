@@ -1,0 +1,95 @@
+{
+  "jobs": [
+    {
+      "id": 1,
+      "item": "xiaoland/braid-poc-test#62",
+      "agent": "developer",
+      "version": 1,
+      "event": "issue_assigned",
+      "attempt": 1,
+      "head": "2aa55b95fffc67271f56d0fb5a8ce6ff6a918fa2",
+      "pull": null,
+      "state": "completed",
+      "url": "https://github.com/xiaoland/braid-poc-test/pull/63",
+      "manualRecovery": true
+    },
+    {
+      "id": 2,
+      "item": "xiaoland/braid-poc-test#63",
+      "agent": "reviewer",
+      "version": 1,
+      "event": "review_requested",
+      "attempt": 1,
+      "head": "7e9b369fa2a95149639514fd03234dc8d67d23fb",
+      "pull": null,
+      "state": "completed",
+      "url": "https://github.com/xiaoland/braid-poc-test/pull/63#pullrequestreview-6429974168"
+    },
+    {
+      "id": 3,
+      "item": "xiaoland/braid-poc-test#64",
+      "agent": "developer",
+      "version": 1,
+      "event": "issue_assigned",
+      "attempt": 1,
+      "head": "2aa55b95fffc67271f56d0fb5a8ce6ff6a918fa2",
+      "pull": null,
+      "state": "completed",
+      "url": "https://github.com/xiaoland/braid-poc-test/pull/65"
+    },
+    {
+      "id": 4,
+      "item": "xiaoland/braid-poc-test#62",
+      "agent": "developer",
+      "version": 1,
+      "event": "issue_assigned",
+      "attempt": 1,
+      "head": "7e9b369fa2a95149639514fd03234dc8d67d23fb",
+      "pull": 63,
+      "state": "completed",
+      "url": "https://github.com/xiaoland/braid-poc-test/commit/ba38472747e103ccda15f357da8edbf9347bf8c9"
+    }
+  ],
+  "xenix": [
+    {
+      "number": 135,
+      "base": "a101a2e3f1b8e5e1226bd7f53c5ab7d88dac5009",
+      "head": "b5bf2d58731104e26d6e7f1169f867f122274512",
+      "mergeBase": "a101a2e3f1b8e5e1226bd7f53c5ab7d88dac5009",
+      "contextBytes": 1370,
+      "reviewBytes": 287,
+      "diffBytes": 104609,
+      "files": 33,
+      "mode": "paged",
+      "patchPages": 7,
+      "indexPages": 1,
+      "byteEqual": true
+    },
+    {
+      "number": 136,
+      "base": "6104075a99b58a89038bab6e871c88337e5a2ecb",
+      "head": "302e8ef23f20a33d4ac88b9fef784a2ef1dd0692",
+      "mergeBase": "12c2e7c5996f3f95bba22da7c208afc2e3148852",
+      "contextBytes": 1579,
+      "reviewBytes": 294,
+      "diffBytes": 9330635,
+      "files": 762,
+      "mode": "paged",
+      "patchPages": 573,
+      "indexPages": 4,
+      "byteEqual": true
+    },
+    {
+      "number": 137,
+      "base": "302e8ef23f20a33d4ac88b9fef784a2ef1dd0692",
+      "head": "d379a161e85dca9ffea42075642bef3b88bdee0c",
+      "mergeBase": "302e8ef23f20a33d4ac88b9fef784a2ef1dd0692",
+      "contextBytes": 1536,
+      "reviewBytes": 55354,
+      "diffBytes": 53321,
+      "files": 17,
+      "mode": "inline",
+      "byteEqual": true
+    }
+  ]
+}

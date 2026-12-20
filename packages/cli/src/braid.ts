@@ -12,7 +12,7 @@ import { reviewRequests } from "./reviews.ts";
 import { githubApp } from "./platform.ts";
 import { runWorker } from "./worker.ts";
 
-const usage = `Braid · GitHub 工作记忆和配置管理
+const usage = `Braid · 从 GitHub Issue 开发功能，交付和评审 PR
 
   braid context owner/repo#123 [--json] [--max-bytes 524288]
   braid doctor
@@ -35,6 +35,7 @@ stop     停止任务。check 核对写回。release 在人工保全工作区后
 retry    重试发布前失败的任务。dismiss 在人工核对后关闭结果未知的发布，不重发。
 drain    暂停节点接单。enable 恢复节点。
 config   导出当前配置。apply 按版本应用配置。preview 仅模拟匹配。
+         Issue 绑定默认只讨论。设置 "development": {} 可从默认分支开发并开草稿 PR。
 reviews  按生效配置预览 GitHub 上待处理的评审请求，不接单或发布评审。`;
 
 function file(path: string): unknown {
