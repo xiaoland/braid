@@ -25,6 +25,27 @@ export function finalAnswer(parts: readonly { text: string; phase?: string }[]) 
     .join("\n")
     .trim();
 }
+// Codex can emit Markdown links into its disposable checkout. Only a review
+// already has an immutable commit for the files the reader will see.
+export function checkoutLinks(text: string, cwd: string, reviewBase?: string) {
+  const root = cwd + "/";
+  return text
+    .replace(
+      /\[([^[\]\r\n]+)\]\((?:file:\/\/)?(\/[^()\r\n]+)\)/g,
+      (original: string, label: string, target: string) => {
+        if (!target.startsWith(root)) return original;
+        const relative = target.slice(root.length);
+        const line = /(?::|#L)([1-9]\d*)$/.exec(relative);
+        const parts = relative.slice(0, line?.index).split("/");
+        if (!reviewBase || parts.some((p) => !p || p === "." || p === ".."))
+          return label + " (`" + relative + "`)";
+        const url = reviewBase + "/" + parts.map(encodeURIComponent).join("/");
+        return "[" + label + "](" + url + (line ? "#L" + line[1] : "") + ")";
+      },
+    )
+    .replaceAll(root, "");
+}
+
 export async function generate(work: Work, cwd: string, home: string, signal: AbortSignal) {
   const agent = work.agent,
     i = work.intent;
@@ -91,7 +112,11 @@ export async function generate(work: Work, cwd: string, home: string, signal: Ab
       throw new Error(
         "OAR 执行未完成 · " + (response.kind === "ended" ? response.outcome.kind : response.kind),
       );
-    return finalAnswer(response.textParts);
+    const reviewBase =
+      i.event === "review_requested"
+        ? "https://github.com/" + i.repository + "/blob/" + i.head
+        : undefined;
+    return checkoutLinks(finalAnswer(response.textParts), cwd, reviewBase);
   } finally {
     await session.dispose();
   }

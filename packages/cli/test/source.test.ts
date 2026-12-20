@@ -1,7 +1,7 @@
 import { it, expect } from "vite-plus/test";
 import { intents } from "../src/source.ts";
 import { configuration } from "../src/config.ts";
-import { finalAnswer } from "../src/worker.ts";
+import { checkoutLinks, finalAnswer } from "../src/worker.ts";
 
 const actor = { id: "actor", login: "caller[bot]" };
 const user = { id: "user", login: "worker" };
@@ -126,4 +126,19 @@ it("publishes the final answer without OAR progress messages", () => {
   ).toBe("answer");
   expect(finalAnswer([{ text: "progress", phase: "commentary" }])).toBe("");
   expect(finalAnswer([{ text: "one" }, { text: "two" }])).toBe("two");
+});
+
+it("links review locations to the reviewed commit and keeps proposed files repository-relative", () => {
+  const root = "/tmp/job.1";
+  const base = "https://github.com/demo/api/blob/head";
+  const input =
+    "[排序](/tmp/job.1/src/a b.py:54) [doc](file:///tmp/job.1/README.md) /tmp/job.1/other";
+  expect(checkoutLinks(input, root, base)).toBe(
+    "[排序](" + base + "/src/a%20b.py#L54) [doc](" + base + "/README.md) other",
+  );
+  expect(checkoutLinks("[src](/tmp/job.1/new.ts)", root)).toBe("src (`new.ts`)");
+  expect(checkoutLinks("[web](https://example.com) [doc](/tmp/job.10/a)", root, base)).toBe(
+    "[web](https://example.com) [doc](/tmp/job.10/a)",
+  );
+  expect(checkoutLinks("[x](/tmp/job.1/../x)", root, base)).not.toContain(base);
 });
