@@ -4,7 +4,13 @@ import { target } from "./github.ts";
 import { z } from "zod";
 import { resolveEvent, type Configuration, type Agent } from "./config.ts";
 import { canWrite, identity, type Intent } from "./source.ts";
-import { GitHubRejected, outcome, type Platform, type Material } from "./platform.ts";
+import {
+  GitHubRejected,
+  IssuePublishError,
+  outcome,
+  type Platform,
+  type Material,
+} from "./platform.ts";
 
 const name = z.string().regex(/^[a-zA-Z0-9][\w.-]{0,63}$/);
 const lease = z.strictObject({ id: z.int(), lease: z.uuid() });
@@ -68,7 +74,7 @@ export function fleet(
    marker TEXT,commit_write INTEGER DEFAULT 0,note TEXT NOT NULL DEFAULT '',result TEXT,url TEXT
  ) STRICT;
  CREATE INDEX IF NOT EXISTS active_jobs ON jobs(state,work_item);
- UPDATE jobs SET state='uncertain',note='服务重启，请核对远端回执' WHERE state='publishing';`);
+ UPDATE jobs SET state='uncertain',note='服务重启，写回阶段和结果未知，请核对远端回执' WHERE state='publishing';`);
   const job = (id: number) =>
     db.prepare("SELECT * FROM jobs WHERE id=?").get(id) as Job | undefined;
   const unpack = (j: Job) => JSON.parse(j.plan) as Plan;
@@ -330,13 +336,21 @@ export function fleet(
         const url = await platform.publish(i, marker, input.result);
         settle(pending, "completed", "", url);
       } catch (error) {
-        if (error instanceof GitHubRejected) settle(pending, "failed", reason(error));
+        if (error instanceof IssuePublishError) {
+          const retryable =
+            error.rejected && (error.stage === "access" || error.stage === "branch");
+          settle(
+            pending,
+            retryable ? "failed" : "uncertain",
+            issuePublishNote(i, error, retryable),
+          );
+        } else if (error instanceof GitHubRejected) settle(pending, "failed", reason(error));
         else
           settle(
             pending,
             "uncertain",
             i.development && !i.development.pull && input.result.files.length
-              ? "PR 尚未确认，请核对 " + i.branch + " 的提交和 PR，禁止直接重发。"
+              ? "写回阶段和结果未知，请核对分支 " + i.branch + "、提交和 PR，禁止直接重发。"
               : "未确认写回结果。请核对回执，禁止直接重发。",
           );
       }
@@ -345,6 +359,30 @@ export function fleet(
   }
   return { status, configure, operate, scan, worker, sync };
 }
+
+function issuePublishNote(i: Intent, error: IssuePublishError, retryable: boolean) {
+  const status = error.status === undefined ? "" : "（HTTP " + error.status + "）";
+  const outcome = (error.rejected ? "GitHub 拒绝请求" : "结果未知") + status;
+  const branch = i.branch;
+  const phases = {
+    access: ["获取写入凭据", "本轮未发出写入请求。请核对 GitHub App 的安装和授权。"],
+    branch: ["创建分支", "本轮未确认任何写入。请核对远端分支 " + branch + "。"],
+    commit: ["创建提交", "已确认创建分支 " + branch + "。请核对该分支的提交记录。"],
+    pull: [
+      "创建 PR",
+      "已确认创建分支 " +
+        branch +
+        " 并写入提交。请核对该分支指向 " +
+        (i.development?.baseBranch ?? "目标基线") +
+        " 的 PR。",
+    ],
+  };
+  const [stage, next] = phases[error.stage];
+  return (
+    "写回阶段「" + stage + "」，" + outcome + "。" + next + (retryable ? "" : "禁止直接重发。")
+  );
+}
+
 function reason(e: unknown) {
   return e instanceof Error && !(e instanceof z.ZodError)
     ? e.message.slice(0, 256)

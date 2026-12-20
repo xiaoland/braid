@@ -1,13 +1,19 @@
 import { DatabaseSync } from "node:sqlite";
+import { generateKeyPairSync } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, it, vi } from "vite-plus/test";
 import { configuration } from "../src/config.ts";
 import { fleet, type Work } from "../src/fleet.ts";
 import {
-  type Platform,
   fileChange,
+  githubApp,
   GitHubRejected,
   writePermission,
   permissions,
+  type Outcome,
+  type Platform,
 } from "../src/platform.ts";
 import type { Intent } from "../src/source.ts";
 
@@ -17,7 +23,14 @@ function fixture(event: Intent["event"] = "review_requested", publish = true) {
   const config = configuration.parse({
     version: 1,
     agents: [{ name: "one", runtime: "codex", instructions: "check" }],
-    bindings: [{ ...route, agent: "one", allow: ["alice"] }],
+    bindings: [
+      {
+        ...route,
+        agent: "one",
+        allow: ["alice"],
+        ...(event === "issue_assigned" ? { development: {} } : {}),
+      },
+    ],
   });
   const intent: Intent = {
     ...route,
@@ -32,7 +45,10 @@ function fixture(event: Intent["event"] = "review_requested", publish = true) {
     number: 7,
     base: "base",
     head: "head",
-    branch: "feature",
+    branch: event === "issue_assigned" ? "braid/issue-7" : "feature",
+    ...(event === "issue_assigned"
+      ? { development: { configuredBase: null, baseBranch: "main", title: "Demo issue" } }
+      : {}),
   };
   const platform = {
     updated: vi.fn<Platform["updated"]>(async () => [7]),
@@ -52,7 +68,7 @@ function fixture(event: Intent["event"] = "review_requested", publish = true) {
   const sync = () => queue.sync(route.repository, 7);
   const claim = (name = "first") =>
     queue.worker({ action: "claim", name, runtimes: ["codex"] }) as Promise<Work | null>;
-  const finish = ({ id, lease }: Work, files: [] = []) =>
+  const finish = ({ id, lease }: Work, files: Outcome["files"] = []) =>
     queue.worker({ action: "finish", id, lease, result: { text: "done", files } });
   const job = () => queue.status().jobs[0]!;
   return { queue, intent, db, config, platform, start, sync, claim, finish, job };
@@ -77,10 +93,15 @@ it("requests PR rights for PR comments and distinguishes a rejected write from a
   ).toBe("pull_requests");
   expect(() => writePermission({ event: "issue_assigned" }, true)).toThrow();
   const { db, sync, claim, finish, platform, job } = fixture("pull_request_assigned");
-  platform.publish.mockRejectedValueOnce(new GitHubRejected("GitHub HTTP 403"));
+  platform.publish.mockRejectedValueOnce(
+    new GitHubRejected(403, "/repos/demo/api/issues/7/comments"),
+  );
   await sync();
   await finish((await claim())!);
-  expect(job()).toMatchObject({ state: "failed", note: "GitHub HTTP 403" });
+  expect(job()).toMatchObject({
+    state: "failed",
+    note: "GitHub HTTP 403 · /repos/demo/api/issues/7/comments",
+  });
   db.close();
 });
 it("persists the scan cursor, deduplicates repeated delivery and fences competing claims and results", async () => {
@@ -194,6 +215,113 @@ it("holds uncertain writes across restart and verifies the original receipt with
   expect(platform.publish).toHaveBeenCalledTimes(1);
   db.close();
 });
+
+it("reports the failed Issue publication stage and confirmed writes without exposing raw errors", async ({
+  onTestFinished,
+}) => {
+  const dir = mkdtempSync(join(tmpdir(), "braid-publish-"));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  const keyFile = join(dir, "test.pem");
+  const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  writeFileSync(keyFile, privateKey.export({ format: "pem", type: "pkcs8" }));
+
+  const ref = "/repos/demo/api/git/refs";
+  const graphql = "/graphql";
+  const pulls = "/repos/demo/api/pulls";
+  const branch = "braid/issue-7";
+  const cases = [
+    ["access", 403, [], "failed", "获取写入凭据", "本轮未发出写入请求", "安装和授权"],
+    [ref, 422, [ref], "failed", "创建分支", "本轮未确认任何写入", "远端分支 " + branch],
+    [ref, "network", [ref], "uncertain", "创建分支", "本轮未确认任何写入", "远端分支 " + branch],
+    [
+      graphql,
+      "body",
+      [ref, graphql],
+      "uncertain",
+      "创建提交",
+      "已确认创建分支 " + branch,
+      "提交记录",
+    ],
+    [pulls, 422, [ref, graphql, pulls], "uncertain", "创建 PR", "并写入提交", "指向 main 的 PR"],
+    [
+      pulls,
+      "network",
+      [ref, graphql, pulls],
+      "uncertain",
+      "创建 PR",
+      "并写入提交",
+      "指向 main 的 PR",
+    ],
+    [pulls, 503, [ref, graphql, pulls], "uncertain", "创建 PR", "并写入提交", "指向 main 的 PR"],
+    [pulls, "body", [ref, graphql, pulls], "uncertain", "创建 PR", "并写入提交", "指向 main 的 PR"],
+  ] as const;
+
+  for (const [path, failure, writes, state, stage, confirmed, target] of cases) {
+    const attempts: string[] = [];
+    const grants: unknown[] = [];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      const endpoint = new URL(url).pathname;
+      if (endpoint === "/repos/demo/api/installation")
+        return Response.json({ id: 7, app_slug: "braid" });
+      if (endpoint === "/app/installations/7/access_tokens") {
+        if (typeof init.body !== "string") throw new Error("expected a JSON request");
+        grants.push(JSON.parse(init.body).permissions);
+        if (path === "access") return new Response("private-response", { status: 403 });
+        return Response.json({ token: "private-token", expires_at: "2099-01-01" });
+      }
+      attempts.push(endpoint);
+      if (endpoint === path) {
+        if (failure === "network") throw new Error("private-network-error");
+        if (failure === "body") {
+          return Response.json({ errors: [{ message: "private-response" }] });
+        }
+        return new Response("private-response", { status: failure });
+      }
+      if (endpoint === ref) return Response.json({}, { status: 201 });
+      if (endpoint === graphql) {
+        const url = "https://github.com/demo/api/commit/123";
+        return Response.json({ data: { createCommitOnBranch: { commit: { url } } } });
+      }
+      throw new Error("Unexpected endpoint " + endpoint);
+    });
+    const { db, platform, sync, claim, finish, start, job } = fixture("issue_assigned");
+    onTestFinished(() => db.close());
+    const app = githubApp("123", keyFile);
+    platform.publish.mockImplementation((...args) => app.publish(...args));
+    await sync();
+    const work = (await claim())!;
+    await finish(work, [{ kind: "delete", path: "old.txt" }]);
+
+    const rejected = failure === 403 || failure === 422;
+    const status = typeof failure === "number" ? "（HTTP " + failure + "）" : "";
+    const note = String(job().note);
+    expect(job().state).toBe(state);
+    expect(note).toContain(
+      "写回阶段「" + stage + "」，" + (rejected ? "GitHub 拒绝请求" : "结果未知") + status,
+    );
+    expect(note).toContain(confirmed);
+    expect(note).toContain(target);
+    expect(note).not.toMatch(/private-|done/);
+    const resumed = start();
+    expect(resumed.status().jobs[0]).toMatchObject({ state, note });
+    if (state === "uncertain") {
+      expect(note).toContain("禁止直接重发");
+      await resumed.operate({ action: "retry", id: work.id });
+      expect(job().state).toBe("uncertain");
+    }
+    expect(platform.publish).toHaveBeenCalledTimes(1);
+    expect(attempts).toEqual(writes);
+    expect(grants).toEqual(
+      path === "access"
+        ? [{ contents: "write" }]
+        : [{ contents: "write" }, { contents: "read", pull_requests: "write" }],
+    );
+  }
+});
+
 it("only previews by default and rejects writable proposals for reviews", async () => {
   const { db, queue, sync, claim, finish, platform, job, intent } = fixture(
     "review_requested",

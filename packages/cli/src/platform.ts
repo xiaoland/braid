@@ -38,7 +38,28 @@ export interface Platform {
   receipt(intent: Intent, marker: string, commit: boolean): Promise<string | null>;
 }
 
-export class GitHubRejected extends Error {}
+class GitHubHttpError extends Error {
+  readonly status: number;
+  constructor(status: number, path: string) {
+    super("GitHub HTTP " + status + " · " + path.split("?")[0]);
+    this.status = status;
+  }
+}
+
+export class GitHubRejected extends GitHubHttpError {}
+
+export class IssuePublishError extends Error {
+  readonly status: number | undefined;
+  readonly rejected: boolean;
+
+  readonly stage: "access" | "branch" | "commit" | "pull";
+  constructor(stage: IssuePublishError["stage"], error: unknown) {
+    super("Issue 发布未完成");
+    this.stage = stage;
+    this.status = error instanceof GitHubHttpError ? error.status : undefined;
+    this.rejected = error instanceof GitHubRejected;
+  }
+}
 
 export function writePermission(i: Pick<Intent, "event" | "development">, hasFiles: boolean) {
   if (hasFiles) {
@@ -108,9 +129,9 @@ async function request(
     signal: AbortSignal.timeout(30000),
   });
   if (!result.ok) {
-    const message = "GitHub HTTP " + result.status + " · " + path.split("?")[0];
-    if ([400, 401, 403, 404, 422].includes(result.status)) throw new GitHubRejected(message);
-    throw new Error(message);
+    if ([400, 401, 403, 404, 422].includes(result.status))
+      throw new GitHubRejected(result.status, path);
+    throw new GitHubHttpError(result.status, path);
   }
   return result;
 }
@@ -210,29 +231,36 @@ export function githubApp(id: string, keyFile: string): Platform {
     },
     async publish(i, marker, result) {
       const body = result.text + "\n\n" + marker;
-      const token = await access(i.repository, writePermission(i, result.files.length > 0));
+      const mode = writePermission(i, result.files.length > 0);
       if (result.files.length) {
         const create = i.development && !i.development.pull ? i.development : undefined;
-        const pullToken = create ? await access(i.repository, "open_pull") : "";
-        const fileChanges = {
-          additions: result.files.flatMap((f) =>
-            f.kind === "write" ? [{ path: f.path, contents: f.contents }] : [],
-          ),
-          deletions: result.files.flatMap((f) => (f.kind === "delete" ? [{ path: f.path }] : [])),
-        };
-        const input = {
-          branch: { repositoryNameWithOwner: i.repository, branchName: i.branch },
-          expectedHeadOid: i.head,
-          message: { headline: "Braid · " + (i.development ? "Issue #" : "PR #") + i.number, body },
-          fileChanges,
-        };
-        if (create) {
-          await request(token, "/repos/" + i.repository + "/git/refs", {
-            ref: "refs/heads/" + i.branch,
-            sha: i.head,
-          });
-        }
+        let stage: IssuePublishError["stage"] = "access";
         try {
+          const token = await access(i.repository, mode);
+          const pullToken = create ? await access(i.repository, "open_pull") : "";
+          const fileChanges = {
+            additions: result.files.flatMap((f) =>
+              f.kind === "write" ? [{ path: f.path, contents: f.contents }] : [],
+            ),
+            deletions: result.files.flatMap((f) => (f.kind === "delete" ? [{ path: f.path }] : [])),
+          };
+          const input = {
+            branch: { repositoryNameWithOwner: i.repository, branchName: i.branch },
+            expectedHeadOid: i.head,
+            message: {
+              headline: "Braid · " + (i.development ? "Issue #" : "PR #") + i.number,
+              body,
+            },
+            fileChanges,
+          };
+          if (create) {
+            stage = "branch";
+            await request(token, "/repos/" + i.repository + "/git/refs", {
+              ref: "refs/heads/" + i.branch,
+              sha: i.head,
+            });
+          }
+          stage = "commit";
           const response = await request(token, "/graphql", {
             query:
               "mutation($input:CreateCommitOnBranchInput!){createCommitOnBranch(input:$input){commit{url}}}",
@@ -243,6 +271,7 @@ export function githubApp(id: string, keyFile: string): Platform {
             z.object({ createCommitOnBranch: z.object({ commit: z.object({ url: z.url() }) }) }),
           ).createCommitOnBranch.commit.url;
           if (!create) return url;
+          stage = "pull";
           const opened = await request(pullToken, "/repos/" + i.repository + "/pulls", {
             head: i.branch,
             base: create.baseBranch,
@@ -252,15 +281,13 @@ export function githubApp(id: string, keyFile: string): Platform {
           });
           return z.object({ html_url: z.url() }).parse(await opened.json()).html_url;
         } catch (error) {
-          // A branch already exists. Even a definite refusal on a later step
-          // must not re-run the agent and blindly push the same changes.
-          if (create) throw new Error("请核对 " + i.branch + " 的提交和 PR", { cause: error });
+          if (create) throw new IssuePublishError(stage, error);
           throw error;
         }
       }
       const review = i.event === "review_requested";
       const response = await request(
-        token,
+        await access(i.repository, mode),
         review ? reviewPath(i) : issuePath(i),
         review ? { body, commit_id: i.head, event: "COMMENT" } : { body },
       );
