@@ -68,7 +68,7 @@ it("reads only the requested repository and number, rejecting paths and argument
   expect(snapshot).toMatchObject({
     kind: "issue",
     repository: "demo/api",
-    id: "7",
+    id: "I",
     author: "alice",
     body: "方案 A",
     labels: ["draft"],

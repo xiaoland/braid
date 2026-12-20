@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>Braid · 配置管理</title>
+    <title>Braid · 管理台</title>
     <link rel="stylesheet" href="/web/styles.css" />
     <script type="module" src="/web/main.ts"></script>
   </head>
@@ -36,6 +36,23 @@
       <output id="status" role="status"></output>
       <div id="console" hidden>
         <div class="bar">
+          <h1>运行状态</h1>
+          <button id="refresh">刷新状态</button>
+        </div>
+        <p id="mode"></p>
+        <output id="notice" role="status"></output>
+        <section id="operations" hidden>
+          <div id="workers" class="list"></div>
+          <div class="bar">
+            <h2>最近任务</h2>
+            <form class="actions" id="sync">
+              <input id="item" placeholder="owner/repo#123" aria-label="工作项" required />
+              <button>同步工作项</button>
+            </form>
+          </div>
+          <div id="jobs" class="list"></div>
+        </section>
+        <div class="bar">
           <h1>仓库绑定</h1>
           <div class="actions">
             <button id="reload">重新读取</button>
@@ -44,7 +61,7 @@
             <button id="export">导出 JSON</button>
           </div>
         </div>
-        <p>保存后立即更新配置。当前仅预览匹配，不会启动 agent 或写回 GitHub。</p>
+        <p>保存后立即生效。暂停绑定会撤销相关任务的发布权。</p>
         <div id="bindings" class="list"></div>
         <div class="editor">
           <form id="binding" autocomplete="off">

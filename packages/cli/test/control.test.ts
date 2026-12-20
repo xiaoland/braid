@@ -126,3 +126,37 @@ it("accepts one concurrent writer and retains version history across restart", a
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+it("separates administrator and node credentials, including when claiming work", async ({
+  onTestFinished,
+}) => {
+  const platform = {
+    updated: async () => [],
+    discover: async () => [],
+    material: async () => ({ revision: "1", text: "test", gitToken: "" }),
+    publish: async () => "",
+    receipt: async () => null,
+  };
+  expect(() => controlServer(":memory:", token, { platform, workerToken: token })).toThrow("独立");
+  const workerToken = "test-worker-secret";
+  const server = controlServer(":memory:", token, { platform, workerToken });
+  server.listen(0, host);
+  await once(server, "listening");
+  onTestFinished(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("missing port");
+  const url = "http://" + host + ":" + address.port;
+  const admin = controlClient(url, token),
+    worker = controlClient(url, workerToken);
+  const claim = { action: "claim", name: "one", runtimes: ["codex"] };
+  await expect(worker.read()).rejects.toThrow("ADMIN");
+  await expect(
+    worker.request("POST", "/api/operate", { action: "drain", name: "one" }),
+  ).rejects.toThrow("ADMIN");
+  await expect(admin.request("POST", "/api/worker", claim)).rejects.toThrow("WORKER");
+  expect(await worker.request("POST", "/api/worker", claim)).toBeNull();
+  expect(await admin.request("GET", "/api/status")).toMatchObject({
+    publish: false,
+    workers: [{ name: "one" }],
+  });
+});

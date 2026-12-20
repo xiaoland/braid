@@ -43,6 +43,7 @@ async function load(next?: Configuration) {
       resetAgent();
     }
     render();
+    void refresh();
     return true;
   } catch (error) {
     output("status", report(error), true);
@@ -292,4 +293,136 @@ file.onchange = async () => {
   } catch (error) {
     output("status", report(error), true);
   }
+};
+
+interface Status {
+  github: boolean;
+  publish: boolean;
+  repositories: { repository: string; error: string }[];
+  workers: { name: string; online: number; drain: number; runtimes: string }[];
+  jobs: {
+    id: number;
+    item: string;
+    event: Binding["event"];
+    agent: string;
+    version: number;
+    node: string | null;
+    state: string;
+    note: string;
+    url: string | null;
+    result: string | null;
+    head: string;
+  }[];
+}
+const states: Record<string, string> = {
+  queued: "排队中",
+  running: "执行中",
+  stopping: "正在停止",
+  stopped: "已停止",
+  failed: "失败",
+  blocked: "工作区待处理",
+  stale: "已过期",
+  publishing: "正在发布",
+  completed: "已发布",
+  uncertain: "待核对",
+  preview: "仅预览",
+};
+async function operate(data: unknown) {
+  try {
+    output("notice", "正在处理…");
+    await client.request("POST", "/api/operate", data);
+    await refresh();
+  } catch (error) {
+    output("notice", report(error), true);
+  }
+}
+async function refresh() {
+  try {
+    const data = await client.request<Status>("GET", "/api/status");
+    output(
+      "mode",
+      data.github
+        ? data.publish
+          ? "已连接 GitHub · 允许发布。同步工作项可能立即启动任务。"
+          : "已连接 GitHub · 仅执行和预览，不写回。"
+        : "仅管理配置。启动服务时添加 --github 可接收任务。",
+    );
+    el("operations").hidden = !data.github;
+    const errors = data.repositories
+      .filter((r) => r.error)
+      .map((r) => r.repository + " · " + r.error);
+    output("notice", errors.join(" / "), !!errors.length);
+    el("workers").replaceChildren(
+      ...data.workers.map((w) =>
+        row(
+          w.name + " · " + (w.online ? "在线" : "离线"),
+          w.runtimes + " · " + (w.drain ? "已暂停接单" : "可接单"),
+          action(
+            w.drain ? "恢复接单" : "排空",
+            () => void operate({ action: w.drain ? "enable" : "drain", name: w.name }),
+          ),
+        ),
+      ),
+    );
+    if (!data.workers.length)
+      el("workers").append(row("尚无工作节点", "启动 braid worker 以接收任务。"));
+    el("jobs").replaceChildren(
+      ...data.jobs.map((j) => {
+        const controls = [];
+        if (j.state === "queued" || j.state === "running")
+          controls.push(action("停止", () => void operate({ action: "stop", id: j.id })));
+        if (j.state === "uncertain")
+          controls.push(action("核对回执", () => void operate({ action: "check", id: j.id })));
+        if (j.state === "uncertain")
+          controls.push(
+            action("关闭", () => {
+              if (confirm("已经人工核对远端结果？关闭后不会重发。"))
+                void operate({ action: "dismiss", id: j.id });
+            }),
+          );
+        if (j.state === "failed")
+          controls.push(action("重试", () => void operate({ action: "retry", id: j.id })));
+        if (j.state === "blocked")
+          controls.push(
+            action("解除阻塞", () => {
+              if (confirm("已经确认旧进程退出，且相关工作区已保全？"))
+                void operate({ action: "release", id: j.id });
+            }),
+          );
+        if (j.url)
+          controls.push(
+            action("查看写回", () => {
+              if (j.url?.startsWith("https://github.com/"))
+                window.open(j.url, "_blank", "noopener,noreferrer");
+            }),
+          );
+        const item = row(
+          "#" + j.id + " · " + j.item + " · " + (states[j.state] ?? j.state),
+          [labels[j.event], j.agent, "v" + j.version, j.node, j.head.slice(0, 8), j.note]
+            .filter(Boolean)
+            .join(" · "),
+          ...controls,
+        );
+        if (j.result) {
+          const details = document.createElement("details"),
+            summary = document.createElement("summary"),
+            body = document.createElement("pre");
+          summary.textContent = "执行结果";
+          body.textContent = j.result;
+          details.append(summary, body);
+          item.firstElementChild!.append(details);
+        }
+        return item;
+      }),
+    );
+    if (!data.jobs.length)
+      el("jobs").append(row("暂无任务", "等待新的指派或评审请求，或手动同步已有工作项。"));
+  } catch (error) {
+    output("notice", report(error), true);
+  }
+}
+el("refresh").onclick = () => void refresh();
+form("sync").onsubmit = (e) => {
+  e.preventDefault();
+  void operate({ action: "sync", item: value("item") });
 };

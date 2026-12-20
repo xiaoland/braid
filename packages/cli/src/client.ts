@@ -8,13 +8,14 @@ export function controlClient(base: string, token: string) {
       headers: { authorization: "Bearer " + token, "content-type": "application/json" },
       ...(data === undefined ? {} : { body: JSON.stringify(data) }),
       redirect: "error",
-      signal: AbortSignal.timeout(10000),
+      signal: AbortSignal.timeout(120000),
     });
     const answer = await response.json();
     if (!response.ok) throw new Error(answer.error);
     return answer;
   }
   return {
+    request,
     read: (version?: number) =>
       request<Configuration>(
         "GET",

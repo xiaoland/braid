@@ -1,0 +1,217 @@
+import { DatabaseSync } from "node:sqlite";
+import { expect, it, vi } from "vite-plus/test";
+import { configuration } from "../src/config.ts";
+import { fleet, type Work } from "../src/fleet.ts";
+import { type Platform, fileChange } from "../src/platform.ts";
+import type { Intent } from "../src/source.ts";
+
+function fixture(event: Intent["event"] = "review_requested", publish = true) {
+  const db = new DatabaseSync(":memory:");
+  const route = { repository: "demo/api", target: "reviewer", event };
+  const config = configuration.parse({
+    version: 1,
+    agents: [{ name: "one", runtime: "codex", instructions: "check" }],
+    bindings: [{ ...route, agent: "one", allow: ["alice"] }],
+  });
+  const intent: Intent = {
+    ...route,
+    createdAt: new Date().toISOString(),
+    actor: "alice",
+    actorId: "alice1",
+    targetId: "reviewer1",
+    repositoryId: "repo1",
+    eventId: "intent1",
+    assignment: "assignment1",
+    itemId: "pr1",
+    number: 7,
+    base: "base",
+    head: "head",
+    branch: "feature",
+  };
+  const platform = {
+    updated: vi.fn<Platform["updated"]>(async () => [7]),
+    discover: vi.fn<Platform["discover"]>(async () => [intent]),
+    material: vi.fn<Platform["material"]>(async () => ({
+      text: "data",
+      gitToken: "secret",
+      revision: "revision",
+    })),
+    publish: vi.fn<Platform["publish"]>(async () => "https://github.com/demo/api/pull/7"),
+    receipt: vi.fn<Platform["receipt"]>(async () => null),
+  };
+  function start() {
+    return fleet(db, () => config, platform, publish);
+  }
+  const queue = start();
+  const sync = () => queue.sync(route.repository, 7);
+  const claim = (name = "first") =>
+    queue.worker({ action: "claim", name, runtimes: ["codex"] }) as Promise<Work | null>;
+  const finish = ({ id, lease }: Work, files: [] = []) =>
+    queue.worker({ action: "finish", id, lease, result: { text: "done", files } });
+  const job = () => queue.status().jobs[0]!;
+  return { queue, intent, db, config, platform, start, sync, claim, finish, job };
+}
+
+it("persists the scan cursor, deduplicates repeated delivery and fences competing claims and results", async () => {
+  const { queue, start, platform, job, claim, finish, db } = fixture();
+  await queue.scan();
+  await start().scan();
+  expect(queue.status().jobs).toHaveLength(1);
+  const [first, second] = await Promise.all([claim(), claim("second")]);
+  expect(first).toBeTruthy();
+  expect(second).toBeNull();
+  expect(JSON.stringify(queue.status())).not.toContain(first!.lease);
+  expect(JSON.stringify(queue.status())).not.toContain("secret");
+  await Promise.all([finish(first!), finish(first!)]);
+  expect(platform.publish).toHaveBeenCalledTimes(1);
+  expect(job().state).toBe("completed");
+  db.close();
+});
+it("reschedules an expired read lease, ignores late completion and keeps drained nodes idle", async () => {
+  const { db, queue, sync, claim, finish, job } = fixture();
+  await sync();
+  const first = (await claim())!;
+  await queue.operate({ action: "drain", name: "first" });
+  db.exec("UPDATE jobs SET until_ms=0");
+  expect(await claim()).toBeNull();
+  const second = (await claim("second"))!;
+  expect(second.lease).not.toBe(first.lease);
+  expect(await finish(first)).toBe(false);
+  expect(job().attempt).toBe(2);
+  expect(await finish(second)).toBe(true);
+  db.close();
+});
+it("keeps writers blocked after losing a node, including across restart and a new assignment", async () => {
+  const { db, queue, start, sync, claim, finish, intent } = fixture("pull_request_assigned");
+  await sync();
+  const first = (await claim())!;
+  db.exec("UPDATE jobs SET until_ms=0");
+  expect(start().status().jobs[0]?.state).toBe("blocked");
+  intent.eventId = "again";
+  await sync();
+  expect(await claim("other")).toBeNull();
+  await queue.operate({ action: "release", id: first.id });
+  expect((await claim("other"))?.id).not.toBe(first.id);
+  expect(await finish(first)).toBe(false);
+  db.close();
+});
+it("revokes running work on stop or configuration change and waits for worker acknowledgement", async () => {
+  for (const action of ["stop", "pause"]) {
+    const { queue, config, claim, job, finish, sync, platform, db } = fixture();
+    await sync();
+    const active = (await claim())!;
+    if (action === "stop") await queue.operate({ action: "stop", id: active.id });
+    else {
+      config.bindings[0]!.enabled = false;
+      queue.configure();
+    }
+    expect(job().state).toBe("stopping");
+    expect(await queue.worker({ action: "heartbeat", id: active.id, lease: active.lease })).toBe(
+      false,
+    );
+    expect(await finish(active)).toBe(false);
+    expect(job().state).toBe("stopped");
+    expect(platform.publish).not.toHaveBeenCalled();
+    db.close();
+  }
+});
+it("rechecks active intent, pinned code, publisher identity and context before writing", async () => {
+  for (const change of [
+    "head",
+    "actorId",
+    "targetId",
+    "assignment",
+    "eventId",
+    "repositoryId",
+    "itemId",
+    "context",
+    "removed",
+  ] as const) {
+    const { db, intent, platform, job, sync, claim, finish } = fixture();
+    await sync();
+    const work = (await claim())!;
+    if (change === "context")
+      vi.mocked(platform.material).mockResolvedValue({
+        revision: "edited",
+        text: "edited",
+        gitToken: "",
+      });
+    else if (change === "removed") vi.mocked(platform.discover).mockResolvedValue([]);
+    else intent[change] += "new";
+    expect(await finish(work)).toBe(false);
+    expect(job().state).toBe("stale");
+    expect(platform.publish).not.toHaveBeenCalled();
+    db.close();
+  }
+});
+it("holds uncertain writes across restart and verifies the original receipt without replay", async () => {
+  const { db, platform, job, sync, claim, finish, start } = fixture();
+  vi.mocked(platform.publish).mockRejectedValue(new Error("timeout"));
+  await sync();
+  const work = (await claim())!;
+  await finish(work);
+  expect(job().state).toBe("uncertain");
+  const resumed = start();
+  await resumed.operate({ action: "check", id: work.id });
+  expect(job().state).toBe("uncertain");
+  vi.mocked(platform.receipt).mockResolvedValue("https://github.com/demo/api/pull/7");
+  await resumed.operate({ action: "check", id: work.id });
+  expect(job().state).toBe("completed");
+  expect(vi.mocked(platform.receipt).mock.calls[0]![1]).toEqual(
+    vi.mocked(platform.publish).mock.calls[0]![1],
+  );
+  expect(platform.publish).toHaveBeenCalledTimes(1);
+  db.close();
+});
+it("only previews by default and rejects writable proposals for reviews", async () => {
+  const { db, queue, sync, claim, finish, platform, job, intent } = fixture(
+    "review_requested",
+    false,
+  );
+  await sync();
+  await finish((await claim())!);
+  expect(job().state).toBe("preview");
+  intent.eventId = "second";
+  await sync();
+  const { id, lease } = (await claim())!;
+  expect(
+    await queue.worker({
+      action: "finish",
+      id,
+      lease,
+      result: { text: "test", files: [{ kind: "delete", path: "foo" }] },
+    }),
+  ).toBe(false);
+  expect(job().state).toBe("failed");
+  expect(platform.publish).not.toHaveBeenCalled();
+  db.close();
+});
+it("rejects paths outside the working directory, Git metadata and workflow files", () => {
+  for (const path of [
+    "/etc/passwd",
+    "a/../b",
+    "a/.git/config",
+    ".GitHub/workflows/x.yml",
+    "a\\b",
+    "a\0b",
+  ]) {
+    expect(fileChange.safeParse({ kind: "delete", path }).success).toBe(false);
+  }
+});
+
+it("does not wake an old assignment after unrelated updates, but allows explicit sync", async () => {
+  const { db, intent, queue, sync, claim, finish, job } = fixture();
+  intent.createdAt = "2001-01-01T00:00:00Z";
+  await queue.scan();
+  expect(queue.status().jobs).toHaveLength(0);
+  await sync();
+  const first = (await claim())!;
+  await queue.worker({ action: "fail", id: first.id, lease: first.lease, error: "offline" });
+  await queue.operate({ action: "retry", id: first.id });
+  expect(await finish(first)).toBe(false);
+  await finish((await claim())!);
+  expect(job().attempt).toBe(2);
+  await queue.operate({ action: "retry", id: first.id });
+  expect(job().state).toBe("completed");
+  db.close();
+});

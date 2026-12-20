@@ -25,7 +25,7 @@ export function github(token: string): Query {
 
 export function target(value: string) {
   const match = /^([\w-]+)\/([\w.-]+)#([1-9]\d*)$/.exec(value);
-  if (!match || Number(match[3]) > 2_147_483_647)
+  if (!match || match[2] === "." || match[2] === ".." || Number(match[3]) > 2_147_483_647)
     throw new Error("请使用 owner/repo#123 指定 GitHub Issue 或 PR。");
   return { owner: match[1]!, name: match[2]!, number: Number(match[3]) };
 }
@@ -163,7 +163,7 @@ async function common(query: Query, row: z.infer<typeof issue> | z.infer<typeof 
   return {
     source: "github.com",
     repository: row.repository.nameWithOwner,
-    id: String(row.number),
+    id: row.id,
     title: row.title,
     body: row.bodyText,
     author: row.author?.login ?? null,

@@ -10,6 +10,7 @@ const route = z.strictObject({
   repository: z
     .string()
     .regex(/^[\w-]+\/[\w.-]+$/, "请填写 owner/repo")
+    .refine((repo) => !repo.endsWith("/.") && !repo.endsWith("/.."), "仓库名无效")
     .toLowerCase(),
   event: events,
   target: z

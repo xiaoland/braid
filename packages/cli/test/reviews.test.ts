@@ -8,6 +8,7 @@ const current = { id: "active", requestedReviewer: team };
 const request = {
   __typename: "ReviewRequestedEvent",
   id: "first",
+  createdAt: "2026-12-01T10:00:00Z",
   actor: { id: "u", login: "planner" },
   requestedReviewer: team,
 };

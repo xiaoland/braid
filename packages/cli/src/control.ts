@@ -1,6 +1,8 @@
 import { createServer, type IncomingMessage } from "node:http";
 import { timingSafeEqual } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
+import { fleet, operation, workerRequest } from "./fleet.ts";
+import type { Platform } from "./platform.ts";
 import { getAsset } from "node:sea";
 import { z } from "zod";
 import { configuration, preview, resolveEvent, type Configuration } from "./config.ts";
@@ -28,6 +30,7 @@ function openConfig(filename: string) {
   const apply = db.prepare(`INSERT INTO config_versions(version,snapshot)
     SELECT ?,? WHERE (SELECT max(version) FROM config_versions) = ?`);
   return {
+    db,
     close: () => db.close(),
     read(version?: number) {
       const row = version === undefined ? latest.get() : revision.get(version);
@@ -40,9 +43,22 @@ function openConfig(filename: string) {
     },
   };
 }
-export function controlServer(filename: string, token: string) {
+export function controlServer(
+  filename: string,
+  token: string,
+  options: { platform?: Platform; workerToken?: string; publish?: boolean } = {},
+) {
+  if (
+    options.platform &&
+    (!options.workerToken ||
+      options.workerToken === token ||
+      !/^[!-~]{16,}$/.test(options.workerToken))
+  )
+    throw new Error("需要独立的 BRAID_WORKER_TOKEN，至少 16 个可打印的非空格 ASCII 字符。");
+  const workerSecret = Buffer.from("Bearer " + options.workerToken);
   const secret = Buffer.from("Bearer " + token);
   const store = openConfig(filename);
+  const queue = fleet(store.db, () => store.read()!, options.platform, options.publish);
   const server = createServer({ requestTimeout: 15000 }, async (req, res) => {
     const json = (status: number, value: unknown) => {
       res.writeHead(status, { "content-type": "application/json; charset=utf-8" });
@@ -68,7 +84,13 @@ export function controlServer(filename: string, token: string) {
         res.end(bytes);
         return;
       }
-      if (!authorized(req, secret)) return json(401, { error: "请输入正确的 BRAID_ADMIN_TOKEN。" });
+      const worker = req.url === "/api/worker" && req.method === "POST" && !!options.platform;
+      if (!authorized(req, worker ? workerSecret : secret))
+        return json(401, {
+          error: worker ? "请检查 BRAID_WORKER_TOKEN。" : "请检查 BRAID_ADMIN_TOKEN。",
+        });
+      if (req.url === "/api/status" && req.method === "GET") return json(200, queue.status());
+      const operating = req.url === "/api/operate" && req.method === "POST";
       const version = /^\/api\/config(?:\/(\d+))?$/.exec(req.url ?? "");
       if (version && req.method === "GET") {
         const data = store.read(version[1] === undefined ? undefined : Number(version[1]));
@@ -76,7 +98,7 @@ export function controlServer(filename: string, token: string) {
       }
       const saving = req.url === "/api/config" && req.method === "PUT";
       const checking = req.url === "/api/preview" && req.method === "POST";
-      if (!saving && !checking) return json(404, { error: "未知操作。" });
+      if (!saving && !checking && !worker && !operating) return json(404, { error: "未知操作。" });
       if (req.headers["content-type"] !== "application/json")
         return json(415, { error: "请提交 JSON。" });
       const parts: Buffer[] = [];
@@ -87,12 +109,15 @@ export function controlServer(filename: string, token: string) {
         parts.push(part);
       }
       const data: unknown = JSON.parse(Buffer.concat(parts).toString());
+      if (worker) return json(200, await queue.worker(workerRequest.parse(data)));
+      if (operating) return json(200, await queue.operate(operation.parse(data)));
       if (checking) {
         const input = preview.parse(data);
         return json(200, resolveEvent(input.config, input.event));
       }
       const next = store.write(configuration.parse(data));
       if (!next) return json(409, { error: "配置已被其他人更新，请重新读取后再应用。" });
+      if (options.platform) queue.configure();
       json(200, next);
     } catch (error) {
       if (error instanceof z.ZodError) {
@@ -105,6 +130,23 @@ export function controlServer(filename: string, token: string) {
       json(500, { error: "管理服务操作失败。" });
     }
   });
-  server.once("close", store.close);
+  let scan: Promise<void> | undefined;
+  let interval: NodeJS.Timeout | undefined;
+  function tick() {
+    if (!scan)
+      scan = queue.scan().finally(() => {
+        scan = undefined;
+      });
+  }
+  if (options.platform)
+    server.once("listening", () => {
+      tick();
+      interval = setInterval(tick, 30000);
+    });
+  server.once("close", () => {
+    clearInterval(interval);
+    if (scan) void scan.finally(store.close);
+    else store.close();
+  });
   return server;
 }

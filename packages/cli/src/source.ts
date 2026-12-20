@@ -1,0 +1,242 @@
+import { z } from "zod";
+import { type Configuration, type EventInput, event, resolveEvent } from "./config.ts";
+import { parse, type Query, type target } from "./github.ts";
+import { reviewRequests } from "./reviews.ts";
+
+export type Intent = EventInput & {
+  number: number;
+  repositoryId: string;
+  itemId: string;
+  targetId: string;
+  actorId: string;
+  eventId: string;
+  createdAt: string;
+  assignment: string;
+  head: string;
+  base: string;
+  branch: string;
+};
+export function identity(intent: Intent) {
+  return JSON.stringify([
+    intent.repositoryId,
+    intent.itemId,
+    intent.event,
+    intent.targetId,
+    intent.eventId,
+  ]);
+}
+const id = z.string().min(1);
+const login = z.object({ id, login: id });
+const actor = z.object({ id: id.optional(), login: id }).nullable();
+const assignee = z.object({ id: id.optional() }).nullable();
+const change = z.discriminatedUnion("__typename", [
+  z.object({
+    __typename: z.literal("AssignedEvent"),
+    id,
+    actor,
+    assignee,
+    createdAt: z.iso.datetime(),
+  }),
+  z.object({ __typename: z.literal("UnassignedEvent"), id, assignee }),
+  z.object({
+    __typename: z.literal("IssueComment"),
+    createdAt: z.iso.datetime(),
+    id,
+    author: actor,
+    isMinimized: z.boolean(),
+    body: z.string(),
+  }),
+]);
+const common = z.object({
+  id,
+  state: id,
+  assignees: z.object({ nodes: z.array(login), pageInfo: z.object({ hasNextPage: z.boolean() }) }),
+  timelineItems: z.object({
+    nodes: z.array(change),
+    pageInfo: z.object({ hasPreviousPage: z.boolean(), startCursor: z.string().nullable() }),
+  }),
+});
+const repo = z.object({
+  id,
+  nameWithOwner: id,
+  defaultBranchRef: z.object({ name: id }).nullable(),
+  issueOrPullRequest: z.discriminatedUnion("__typename", [
+    common.extend({ __typename: z.literal("Issue") }),
+    common.extend({
+      __typename: z.literal("PullRequest"),
+      headRefName: id,
+      headRefOid: id,
+      baseRefOid: id,
+      baseRefName: id,
+      headRepository: z.object({ id }).nullable(),
+    }),
+  ]),
+});
+const fields = `id state assignees(first:100){nodes{id login} pageInfo{hasNextPage}}
+timelineItems(last:100,before:$before,itemTypes:[ASSIGNED_EVENT,UNASSIGNED_EVENT,ISSUE_COMMENT]){
+  pageInfo{hasPreviousPage startCursor}
+  nodes{__typename
+    ...on AssignedEvent{id createdAt actor{login ...on Node{id}} assignee{...on User{id}}}
+    ...on UnassignedEvent{id assignee{...on User{id}}}
+    ...on IssueComment{id createdAt body isMinimized author{login ...on Node{id}}}
+  }
+}`;
+const document = `query Intent($owner:String!, $name:String!, $number:Int!,$before:String){
+ repository(owner:$owner,name:$name){id nameWithOwner defaultBranchRef{name}
+  issueOrPullRequest(number:$number){__typename
+    ...on Issue{${fields}}
+    ...on PullRequest{${fields} headRefName headRefOid baseRefName baseRefOid headRepository{id}}
+  }
+ }
+}`;
+
+// Only authenticated platform identities and live relationships can admit work.
+// A follow-up explicitly addressed to Braid can select a later turn of the same assignment.
+export async function intents(
+  query: Query,
+  location: ReturnType<typeof target>,
+  config: Configuration,
+  publisher: string,
+) {
+  const { repository: r } = parse(await query(document, location), z.object({ repository: repo }));
+  const item = r.issueOrPullRequest,
+    repository = r.nameWithOwner.toLowerCase();
+  const result: Intent[] = [];
+  if (item.state !== "OPEN" || repository !== (location.owner + "/" + location.name).toLowerCase())
+    return result;
+  const pr = item.__typename === "PullRequest" ? item : null;
+  const common = {
+    repository,
+    repositoryId: r.id,
+    number: location.number,
+    itemId: item.id,
+    head: pr?.headRefOid ?? "",
+    base: pr?.baseRefOid ?? "",
+    branch: pr?.headRefName ?? "",
+  };
+  const eligible = (actor: string) => actor.toLowerCase() !== publisher.toLowerCase();
+  if (
+    pr &&
+    config.bindings.some(
+      (b) => b.repository === repository && b.enabled && b.event === "review_requested",
+    )
+  ) {
+    const review = await reviewRequests(query, location, config);
+    if (
+      review.repositoryId !== r.id ||
+      review.pullRequest !== item.id ||
+      review.head !== common.head ||
+      review.base !== common.base
+    )
+      throw new Error("PR 在读取期间变动");
+    for (const request of review.requests) {
+      if ("eventId" in request && request.matched && eligible(request.actor)) {
+        result.push({
+          ...common,
+          event: "review_requested",
+          target: request.target.toLowerCase(),
+          targetId: request.targetId,
+          actor: request.actor,
+          actorId: request.actorId,
+          eventId: request.eventId,
+          createdAt: request.createdAt,
+          assignment: request.requestId,
+        });
+      }
+    }
+  }
+  if (
+    pr &&
+    (pr.headRepository?.id !== r.id ||
+      pr.headRefName === r.defaultBranchRef?.name ||
+      pr.headRefName === pr.baseRefName)
+  )
+    return result;
+  if (item.assignees.pageInfo.hasNextPage) throw new Error("指派超过 100 人，无法确认");
+  const changes = item.timelineItems.nodes;
+  // A long conversation can push the current assignment past the first timeline page.
+  // Only walk back as far as the latest assignment change for each bound user.
+  const assigned = item.assignees.nodes.filter((u) =>
+    config.bindings.some(
+      (b) =>
+        b.enabled &&
+        b.repository === repository &&
+        b.target === u.login.toLowerCase() &&
+        b.event === (pr ? "pull_request_assigned" : "issue_assigned"),
+    ),
+  );
+  let page = item.timelineItems.pageInfo;
+  const visited = new Set<string>();
+  while (
+    page.hasPreviousPage &&
+    assigned.some(
+      (u) => !changes.some((c) => c.__typename !== "IssueComment" && c.assignee?.id === u.id),
+    )
+  ) {
+    const before = page.startCursor;
+    if (!before || visited.has(before)) throw new Error("GitHub 指派记录分页不完整");
+    visited.add(before);
+    const earlier = parse(
+      await query(document, { ...location, before }),
+      z.object({ repository: repo }),
+    ).repository;
+    const previous = earlier.issueOrPullRequest;
+    if (
+      earlier.id !== r.id ||
+      previous.id !== item.id ||
+      previous.state !== item.state ||
+      JSON.stringify(previous.assignees) !== JSON.stringify(item.assignees)
+    )
+      throw new Error("读取时指派已变化");
+    changes.unshift(...previous.timelineItems.nodes);
+    page = previous.timelineItems.pageInfo;
+  }
+  for (const user of assigned) {
+    const index = changes.findLastIndex(
+      (c) => c.__typename !== "IssueComment" && (!c.assignee?.id || c.assignee.id === user.id),
+    );
+    const assignment = changes[index];
+    if (
+      assignment?.__typename !== "AssignedEvent" ||
+      assignment.assignee?.id !== user.id ||
+      !assignment.actor?.id
+    )
+      continue;
+    const input = event.parse({
+      repository,
+      event: pr ? "pull_request_assigned" : "issue_assigned",
+      target: user.login,
+      actor: assignment.actor.login,
+    });
+    if (!eligible(input.actor) || !resolveEvent(config, input).matched) continue;
+    const intent = {
+      ...common,
+      ...input,
+      targetId: user.id,
+      actorId: assignment.actor.id,
+      assignment: assignment.id,
+      eventId: assignment.id,
+      createdAt: assignment.createdAt,
+    };
+    for (const c of changes.slice(index + 1)) {
+      if (
+        c.__typename !== "IssueComment" ||
+        !c.author?.id ||
+        c.isMinimized ||
+        !/^@braid(?:\s|$)/i.test(c.body) ||
+        !eligible(c.author.login)
+      )
+        continue;
+      const actor = c.author.login.toLowerCase();
+      if (resolveEvent(config, { ...input, actor }).matched)
+        Object.assign(intent, {
+          actor,
+          actorId: c.author.id,
+          eventId: c.id,
+          createdAt: c.createdAt,
+        });
+    }
+    result.push(intent);
+  }
+  return result;
+}

@@ -12,7 +12,7 @@ const document = `query Review($owner:String!, $name:String!, $number:Int!){
       reviewRequests(first:100) { nodes { id requestedReviewer { ...Target } } pageInfo { hasNextPage } }
       timelineItems(last:100,itemTypes:[REVIEW_REQUESTED_EVENT,REVIEW_REQUEST_REMOVED_EVENT]){
         nodes { __typename
-          ... on ReviewRequestedEvent { id actor { login ... on Node { id } } requestedReviewer { ...Target } }
+          ... on ReviewRequestedEvent { id createdAt actor { login ... on Node { id } } requestedReviewer { ...Target } }
           ... on ReviewRequestRemovedEvent { id requestedReviewer { ...Target } }
         }
       }
@@ -42,6 +42,7 @@ const common = z.object({ id, requestedReviewer: reviewer });
 const change = z.discriminatedUnion("__typename", [
   common.extend({
     __typename: z.literal("ReviewRequestedEvent"),
+    createdAt: z.iso.datetime(),
     actor: z.object({ id: id.optional(), login: id }).nullable(),
   }),
   common.extend({ __typename: z.literal("ReviewRequestRemovedEvent") }),
@@ -109,6 +110,7 @@ export async function reviewRequests(
     return {
       ...info,
       eventId: last.id,
+      createdAt: last.createdAt,
       actorId: last.actor.id,
       actor: input.actor,
       ...resolveEvent(config, input),

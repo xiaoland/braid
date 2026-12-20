@@ -293,3 +293,27 @@ output:empty {
     font-size: 18px;
   }
 }
+#operations {
+  margin: 18px 0 40px;
+}
+#workers,
+#jobs {
+  max-height: 26rem;
+  overflow: auto;
+}
+#sync input {
+  width: 14rem;
+  max-width: 100%;
+}
+details {
+  margin-top: 0.4rem;
+}
+summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+pre {
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
