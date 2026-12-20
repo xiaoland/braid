@@ -7,6 +7,7 @@ import { promptAndWait } from "@botiverse/oar/observe";
 import { controlClient } from "./client.ts";
 import type { Work } from "./fleet.ts";
 import { outcome } from "./platform.ts";
+import type { ReviewMaterial } from "./review-material.ts";
 import { changes, checkout } from "./workspace.ts";
 import { canWrite } from "./source.ts";
 
@@ -28,13 +29,21 @@ export function finalAnswer(parts: readonly { text: string; phase?: string }[]) 
 }
 // Codex can emit Markdown links into its disposable checkout. Only a review
 // already has an immutable commit for the files the reader will see.
-export function checkoutLinks(text: string, cwd: string, reviewBase?: string) {
+export function checkoutLinks(
+  text: string,
+  cwd: string,
+  reviewBase?: string,
+  reviewDirectory?: string,
+) {
   const root = cwd + "/";
+  const materialRoot = reviewDirectory && reviewDirectory + "/";
   return text
     .replace(
       /\[([^[\]\r\n]+)\]\((?:file:\/\/)?(\/[^()\r\n]+)\)/g,
       (original: string, label: string, target: string) => {
         if (!target.startsWith(root)) return original;
+        if (materialRoot && target.startsWith(materialRoot))
+          return label + "（本地评审材料 `" + target.slice(materialRoot.length) + "`）";
         const relative = target.slice(root.length);
         const line = /(?::|#L)([1-9]\d*)$/.exec(relative);
         const parts = relative.slice(0, line?.index).split("/");
@@ -47,7 +56,13 @@ export function checkoutLinks(text: string, cwd: string, reviewBase?: string) {
     .replaceAll(root, "");
 }
 
-export async function generate(work: Work, cwd: string, home: string, signal: AbortSignal) {
+export async function generate(
+  work: Work,
+  cwd: string,
+  home: string,
+  signal: AbortSignal,
+  review?: ReviewMaterial,
+) {
   const agent = work.agent,
     i = work.intent;
   const writer = canWrite(i);
@@ -89,8 +104,19 @@ export async function generate(work: Work, cwd: string, home: string, signal: Ab
         "先查清现有实现。需求明确就完成修改并实际验证，说明结果和局限。仅讨论、需要用户决策或缺少必要条件时，保持工作区不变并说明问题。",
         "只编辑普通文件，不提交、不推送、不创建 PR。服务会把所有文件改动作为一次提交写入开发分支，首次交付时创建关联 PR。无文件变更时只发表回复。",
       ].join("\n")
-    : i.head
-      ? "只读评审本次提交。已附基线与该提交的差异。仅输出评审意见。"
+    : review
+      ? [
+          "只读评审材料指定的固定版本。差异从 mergeBase 比较到 head。仅输出评审意见。",
+          review.directory
+            ? [
+                "消息末尾给出了变更统计和本地材料目录。用只读文件工具打开该目录下的 index-1.txt，按需查找其余索引页。",
+                "索引每行先给出补丁起始页，再给出 Git 文件标题。同一文件可能有多个条目。遇到「续见索引」时，接着读带相同起始页的下一行。",
+                "按需读取对应的 patch-<页码>.diff，直到下一处文件标题。超长行可能跨页，按顺序拼接即可。",
+                "评审意见请引用仓库中的文件路径和对应版本的行号，必要时摘录相关差异。评审材料的页码只用于说明检查范围。",
+              ].join("\n")
+            : "已附完整 Git 补丁，可按需读取检出文件补充上下文。",
+          "在意见中说明实际检查了哪些文件或差异，以及哪些范围未检查或无法判断。二进制差异只显示 Git 摘要。",
+        ].join("\n")
       : "只讨论 Issue。直接给出可以发布的回复，不执行本机操作。";
   signal.throwIfAborted();
   const session = await runtime.session(installation, {
@@ -122,7 +148,8 @@ export async function generate(work: Work, cwd: string, home: string, signal: Ab
         i.number +
         (i.development?.pull ? " · PR #" + i.development.pull.number : "") +
         "\n" +
-        work.text,
+        work.text +
+        (review ? "\n" + review.text : ""),
       { signal, timeoutMs: 1800000 },
     );
     if (response.kind !== "ended" || response.outcome.kind !== "completed")
@@ -133,7 +160,7 @@ export async function generate(work: Work, cwd: string, home: string, signal: Ab
       i.event === "review_requested"
         ? "https://github.com/" + i.repository + "/blob/" + i.head
         : undefined;
-    return checkoutLinks(finalAnswer(response.textParts), cwd, reviewBase);
+    return checkoutLinks(finalAnswer(response.textParts), cwd, reviewBase, review?.directory);
   } finally {
     await session.dispose();
   }
@@ -176,12 +203,13 @@ export async function runWorker(
       );
     }, 10000);
     let home: string | undefined;
+    let review: ReviewMaterial | undefined;
     try {
       const dir = await mkdtemp(join(root, "job-" + id + "-"));
       console.log("工作区", dir);
       home = await mkdtemp(join(root, "session-"));
-      await checkout(dir, work, signal);
-      const text = await generate(work, dir, home, signal);
+      review = await checkout(dir, work, signal);
+      const text = await generate(work, dir, home, signal, review);
       signal.throwIfAborted();
       const files = canWrite(work.intent) ? await changes(dir, work.intent.head, signal) : [];
       const result = outcome.parse({ text, files });
@@ -205,7 +233,11 @@ export async function runWorker(
       if (once) process.exitCode = 1;
     } finally {
       clearInterval(beat);
-      if (home) await rm(home, { recursive: true, force: true });
+      try {
+        if (home) await rm(home, { recursive: true, force: true });
+      } finally {
+        if (review?.directory) await rm(review.directory, { recursive: true, force: true });
+      }
     }
   } while (!once && !stop.signal.aborted);
 }

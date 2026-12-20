@@ -248,3 +248,21 @@ it("keeps discussion read-only unless an Issue binding explicitly permits develo
     ).toThrow();
   }
 });
+
+it("renders generated review pages as local references alongside pinned source links", () => {
+  const root = "/tmp/job.1";
+  const materials = root + "/braid-review-test";
+  const base = "https://github.com/demo/api/blob/head";
+  const input = [
+    "[补丁](" + materials + "/patch-17.diff:8)",
+    "[索引](file://" + materials + "/index-1.txt#L2)",
+    "[源码](" + root + "/braid-review-test-data/src.ts#L4)",
+  ].join("\n");
+  expect(checkoutLinks(input, root, base, materials)).toBe(
+    [
+      "补丁（本地评审材料 `patch-17.diff:8`）",
+      "索引（本地评审材料 `index-1.txt#L2`）",
+      "[源码](" + base + "/braid-review-test-data/src.ts#L4)",
+    ].join("\n"),
+  );
+});

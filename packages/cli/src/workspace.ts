@@ -1,40 +1,10 @@
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import { resolve } from "node:path";
 import { lstat, readFile, realpath } from "node:fs/promises";
-import { type Work } from "./fleet.ts";
+import type { Work } from "./fleet.ts";
+import { git } from "./git.ts";
 import { fileChange, type Outcome } from "./platform.ts";
+import { prepareReview } from "./review-material.ts";
 
-const run = promisify(execFile);
-async function git(cwd: string, args: string[], signal: AbortSignal, auth?: string) {
-  const env = {
-    PATH: process.env.PATH,
-    LANG: "C",
-    GIT_CONFIG_GLOBAL: "/dev/null",
-    GIT_CONFIG_NOSYSTEM: "1",
-    GIT_TERMINAL_PROMPT: "0",
-    ...(auth
-      ? {
-          GIT_CONFIG_COUNT: "2",
-          GIT_CONFIG_KEY_0: "http.https://github.com/.extraHeader",
-          GIT_CONFIG_VALUE_0:
-            "Authorization: Basic " + Buffer.from("x-access-token:" + auth).toString("base64"),
-          GIT_CONFIG_KEY_1: "http.followRedirects",
-          GIT_CONFIG_VALUE_1: "false",
-        }
-      : {}),
-  };
-  try {
-    const { stdout } = await run(
-      "git",
-      ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", ...args],
-      { cwd, env, signal, timeout: 120000, maxBuffer: 1024 * 1024 },
-    );
-    return stdout;
-  } catch {
-    throw new Error("Git 操作失败 · " + args[0]);
-  }
-}
 export async function checkout(dir: string, work: Work, signal: AbortSignal) {
   const { intent: i } = work;
   if (!i.head) return;
@@ -62,14 +32,7 @@ export async function checkout(dir: string, work: Work, signal: AbortSignal) {
     throw new Error("检出时分支已更新");
   await git(dir, ["checkout", "--quiet", "--detach", i.head], signal);
   work.gitToken = "";
-  if (i.event === "review_requested") {
-    const diff = await git(
-      dir,
-      ["diff", "--no-ext-diff", "--no-textconv", i.base + "..." + i.head, "--"],
-      signal,
-    );
-    work.text += "\n" + JSON.stringify({ base: i.base, head: i.head, diff });
-  }
+  if (i.event === "review_requested") return prepareReview(dir, i.base, i.head, signal);
 }
 
 // Send a bounded proposal, never repository credentials, executable hooks or a push command.
