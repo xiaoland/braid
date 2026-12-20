@@ -1,6 +1,6 @@
-# Braid · TypeScript 预览版
+# Braid 操作手册
 
-当前可在本机管理 agent 和仓库绑定、模拟事件匹配、只读查看 GitHub 工作记忆，或让 OAR 检查 Codex 安装。新版不包含内建协作平台、`braid run` 或自主编排。现有 Rust 服务、数据库和配置不会被读取或改写。
+服务持有配置、任务和 GitHub 写回权限。工作节点运行 OAR。管理台与 CLI 共用同一个本机服务。每个节点同一时刻执行一轮工作。
 
 ## 直接运行
 
@@ -16,7 +16,7 @@
 - `doctor` 使用 OAR 探测外部 Codex CLI，输出 JSON。程序不可用时返回非零状态。
 - `context` 按顺序使用 `GH_TOKEN`、`GITHUB_TOKEN` 或本机 `gh` 在 github.com 的登录凭据。只向 GitHub 的 GraphQL 接口发起读取。输出可能含私有仓库内容。
 - 默认输出适合传入 agent 的逐行 JSON 数据。`--json` 返回 [Context SDK](context/README.md) 的完整输出，包含版本、清单、文本和 UTF-8 字节数。默认限制为 524288 字节，仅计 SDK 的 `text` 字段。权限不足、缺页、分页读到不一致的内容或超限时中止。
-- 使用 GitHub 的 `bodyText` 纯文本及 `closingIssuesReferences` 关联，无法还原全部 Markdown、链接目标或手动提及关系。仓库名和编号仅用于定位预览。所有正文、评论和标签都是数据，不授予执行权。
+- 使用 GitHub 的 `bodyText` 纯文本及 `closingIssuesReferences` 关联，无法还原全部 Markdown、链接目标或手动提及关系。工作项使用 GitHub 节点 ID，仓库名和编号用于寻址。所有正文、评论和标签都是数据，不授予执行权。
 
 ## 用 Web 和 CLI 管理同一份配置
 
@@ -25,7 +25,7 @@
 ```sh
 read -rs BRAID_ADMIN_TOKEN
 export BRAID_ADMIN_TOKEN
-./braid serve --data "$HOME/.braid-preview"
+./braid serve --data "$HOME/.braid-ts"
 ```
 
 打开 [本机管理台](http://127.0.0.1:7341)，输入同一令牌。服务只监听本机。首次使用时先在「Agent 定义」添加一个角色，然后在「仓库绑定」指定目标和允许发起的 GitHub 用户。新增第二个仓库时复用现有角色。修改角色会影响所有引用它的绑定。可以暂停单条绑定，也可以在保存前填写模拟发起人，检查请求会匹配谁。
@@ -47,7 +47,7 @@ export BRAID_ADMIN_TOKEN
 {
   "version": 0,
   "agents": [
-    { "name": "reviewer", "runtime": "codex", "instructions": "检查变更可能导致的回归。" }
+    { "name": "reviewer", "runtime": "codex", "model": "gpt-6.2-sol", "instructions": "检查变更可能导致的回归。" }
   ],
   "bindings": [
     {
@@ -72,24 +72,82 @@ export BRAID_ADMIN_TOKEN
 }
 ```
 
-服务在专用目录的 `braid-control.sqlite3` 中保存每次配置快照。角色说明和导出文件均为明文，不要填入密钥。管理 API 的 JSON 请求上限为 1 MiB。匹配预览接受 `issue_assigned`、`pull_request_assigned` 和 `review_requested`，只有评审请求可指定团队。Codex 和 Pi 只是可选的运行时名称。模拟输入不证明真实身份或运行时可用性，匹配成功不会接收 webhook、启动会话或发布评审。
+服务在专用目录的 `braid-control.sqlite3` 中保存每次配置快照。角色说明和导出文件均为明文，不要填入密钥。管理 API 的 JSON 请求上限为 1 MiB。匹配预览接受 `issue_assigned`、`pull_request_assigned` 和 `review_requested`，只有评审请求可指定团队。模拟输入不证明真实身份或运行时可用性，匹配成功不会接收 webhook、启动会话或发布评审。
 
 ## 检查真实 PR 上的评审请求
 
 `braid reviews 'owner/repo#123'` 同时需要本机管理服务和 GitHub 读取权限。命令先取当前配置，再查询 GitHub 上仍有效的请求。它以用户或团队的节点 ID 关联最近 100 条请求和撤回记录，输出配置版本、PR 的 base 和 head、请求及事件标识和匹配结果。仓库和登录名用于绑定预览。请求已撤回时不会根据历史事件重新创建。当前请求超过 100 条会报错，无法判断最近一次发起人时不匹配。读取结束后的变化不会自动更新，结果仅供检查。
 
-## 从源码构建
+## 接通 GitHub
 
-在本目录使用 Node.js 官方 26.x 发行版和 pnpm 11.20.0。开发机的 Node 如果依赖包管理器提供的动态库，生成的文件也可能依赖这些库。已在 macOS arm64 和 Node 26.15.1 下验证。
+在目标仓库安装专用 GitHub App。读取上下文需要仓库内容、Issue 和 PR 的读权限。按实际需要再授予对应写权限。Issue 回复需要 Issues 写，评审需要 Pull requests 写，提交代码需要 Contents 写。节点检出用的临时令牌只读单个仓库的内容。服务通过 GitHub API 主动读取，不需要公网入口或 webhook。
+
+在只允许运维人员访问的服务账户下设置以下环境变量。两个令牌应分别随机生成。管理令牌只给管理员。工作令牌只在受信节点和控制端之间共享。
 
 ```sh
-pnpm install --ignore-scripts --frozen-lockfile
-pnpm run check
-pnpm run test
-pnpm run build
-./cli/build/braid --help
+export BRAID_APP_ID=123456
+export BRAID_APP_KEY_FILE=/private/path/to/app.pem
+read -rs BRAID_ADMIN_TOKEN
+read -rs BRAID_WORKER_TOKEN
+export BRAID_ADMIN_TOKEN BRAID_WORKER_TOKEN
+./braid serve --data "$HOME/.braid-ts" --github
 ```
 
-[构建配置](cli/vite.config.ts) 使用 Vite+ 的 [vp pack](https://viteplus.dev/guide/pack#standalone-executables) 和实验性 `exe` 选项，把应用、依赖和 Node 运行时放在同一文件中。发布前应将二进制复制到仓库外单独运行，检查动态库依赖并按目标平台签名。当前产物仅供本地验证。
+- 默认每 30 秒按仓库同步开放工作项的变化。服务保存同步位置，读取失败时保留进度并在管理台显示错误。首次启用从当前时间开始。手动执行 `braid sync 'owner/repo#123'` 可核对已有指派和请求，可能立即触发真实任务。
+- 添加 `--publish` 并重启服务才会写回。预览状态的任务不会自动补发。切换前请先排空所有节点并处理排队任务。执行中的外部请求无法撤回。
+- `target` 指 GitHub 上被指派或被请求的人或团队，`allow` 限制有权发起的人和机器人。发布者为安装的 App。以实际 GitHub 账号为准，机器人登录名要包含 `[bot]`。同一 App 写回的评论不触发任务。使用不同身份的外部 agent 可以发起工作。
+- 指派事件分别为 `issue_assigned` 和 `pull_request_assigned`。指派和发起人均需符合绑定。后续以 `@braid` 开头的评论还会核对评论作者。一次回读只选当前指派下最新的有效请求。评审使用 `review_requested`，撤回后再请求即使提交未变也是新任务。引用、普通留言与推送不授予执行权。
+- 每次执行前和发布前复核有效配置、请求和 GitHub 内容。上下文预算为 512 KiB，评审差异独立限制为 1 MiB。PR 实现限同仓库非默认、非目标分支。提交带预期 head，最多 100 个文件，写入内容合计 512 KiB。支持普通非可执行文件与删除，不处理工作流、Git 元数据、软链接或子模块。评审固定到提交，只发表意见。评论和评审无法与最后一次平台读取组成原子事务。
+- 服务目录保存配置历史、任务元数据、执行回复和回执。它们可能包含私有内容，请用专用账户和受限目录。每个数据库只运行一个服务实例。工作节点是受信执行环境，持有令牌的节点可以领取配置允许的工作，需与不受信主机隔离。
 
-[设计和迁移顺序](../tasks/typescript-rewrite/packet.md) · [验证记录](../tasks/typescript-rewrite/evidence.md)
+## 启动节点
+
+在独立终端或隔离主机上配置同一个 `BRAID_WORKER_TOKEN`、模型凭据和 Git。不要交给节点控制端的私钥或管理令牌。Codex 节点需在 PATH 中提供 Codex CLI，使用 OpenAI API key。下面以单机为例。
+
+```sh
+read -rs BRAID_WORKER_TOKEN
+read -rs OPENAI_API_KEY
+export BRAID_WORKER_TOKEN OPENAI_API_KEY
+./braid worker local --data "$HOME/.braid-worker"
+```
+
+一次性领取可加 `--once`。每个进程提供一个执行槽位，使用不同的节点名。控制端只监听回环地址。远端节点可通过 SSH 转发同一端口，例如在节点运行 `ssh -NT -L 127.0.0.1:7341:127.0.0.1:7341 controller`。服务、CLI 和节点均支持 `--port`。
+
+Pi 节点需要本机 Node、Pi CLI 和 OAR 的 Pi 适配器。以下组合已实际调用模型，Pi 的模型名使用 `openai/gpt-6.2-sol`。Codex 的模型名使用 `gpt-6.2-sol`。建议明确指定模型，留空会使用运行时默认值。当前推理强度为 high。
+
+```sh
+prefix="$HOME/.braid-pi"
+npm install --prefix "$prefix" --ignore-scripts @botiverse/oar@0.155.4 @earendil-works/pi-coding-agent@1.9.1
+export PATH="$prefix/node_modules/.bin:$PATH"
+export BRAID_PI_OAR="$prefix/node_modules/@botiverse/oar"
+./braid worker pi-one --runtime pi --data "$HOME/.braid-pi-work"
+```
+
+每轮使用独立的会话目录与检出目录。服务不把 GitHub 写入凭据交给模型。Codex 使用只读或工作区写入模式。Pi 禁止信任项目配置，在讨论和评审时限制工具。运行时的权限选项不能代替主机隔离。处理不受信内容时，请在专用虚拟机或容器内运行节点，限制网络、可挂载目录和模型密钥权限。不要与服务共用高权限账户。正常结束会清理会话目录。强制终止后应检查遗留的 `session-*` 目录和模型凭据。
+
+## 管理任务
+
+Web 的运行状态区域与下面的命令使用同一接口。点击「刷新状态」获取最新结果。状态显示所有节点和最多 100 条任务，优先显示未结束的任务。
+
+| 命令 | 效果 |
+| --- | --- |
+| `braid status` | 输出同步错误、节点状态、配置版本、尝试次数、回复和回执 |
+| `braid drain local` / `braid enable local` | 停接新工作或恢复，不会杀掉当前执行 |
+| `braid stop 12` | 撤销待执行或运行中任务的发布资格。等待节点确认后结束 |
+| `braid retry 12` | 仅重试发布前失败的任务。仍要通过有效性检查 |
+| `braid check 12` | 发布结果不确定时，用 App 身份及此轮唯一标识回读，不重发 |
+| `braid dismiss 12` | 人工核对远端后关闭不确定记录，避免阻塞后续工作 |
+| `braid release 12` | 确认失联进程已退出并保全工作区后解除写任务阻塞 |
+
+节点每 10 秒续约，租约 60 秒。只读执行失联可以换机重新领取，旧执行失去发布资格。写任务失联时同一工作项保持阻塞。节点在数据目录的 `job-任务号-随机串` 中保留检出和本地修改。解除阻塞不会自动转移文件。请先检查、保存并按需要人工恢复改动，再发起新一轮。确认不再需要的工作目录可由节点运维清理。模型回合最长 30 分钟。
+
+## 切换与回退
+
+1. 先记录旧程序版本、实例目录、每个仓库的角色、身份、模型和凭据引用。检查未推送的工作区、待确认写入和只存在旧内建平台的数据。保留旧程序和数据库备份。新版不会导入或升级旧 SQLite 或 TOML。
+2. 在独立目录中建立配置，从 Web 或 `braid config` 导出备份。使用独立 App 或只读权限，先试 `context`、`preview`、`reviews`，再以 `--github` 测试执行。核对当前角色、讨论、预算和代码版本。
+3. 逐仓库暂停旧端接单，等待在途工作停止，核对远端回执，保全工作区。确认只有一个发布者后，才在新版启用 `--publish`。不要把历史预览结果批量重放。
+4. 退回时先排空新版，处理运行中和写回未知的任务，再停止新版服务。核对已写入 GitHub 的评论和提交，恢复旧配置与旧端。只回退新版配置可导出历史版本，把声明的 `version` 改为当前版本后重新应用，不覆盖历史记录。
+
+## 从源码构建
+
+在 `packages/` 目录使用官方 Node.js 26.15.1 和 pnpm 11.20.0，依次运行 `pnpm install --ignore-scripts --frozen-lockfile`、`pnpm run check`、`pnpm run test` 和 `pnpm run build`。产物为 `cli/build/braid`。在 `context/` 下运行 `pnpm pack` 可单独分发 SDK。打包使用 Vite+ 的 [vp pack](https://viteplus.dev/guide/pack#standalone-executables) 和 [Node SEA](https://nodejs.org/api/single-executable-applications.html)，升级工具链后需在没有 Node 的环境重新验证。

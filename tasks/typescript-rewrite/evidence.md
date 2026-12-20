@@ -1,16 +1,44 @@
 # 重写依据和验证范围
 
+## 2026-12-20 端到端验收
+
+使用独立临时库，在私有仓库 `xiaoland/braid-poc-test` 运行。控制端为 macOS arm64 单文件，工作节点通过本地回环或 SSH 转发访问。Pi 1.9.1 和 Codex CLI 0.179.0 通过 OAR 0.155.4 调用 `gpt-6.2-sol` high。GitHub 使用已装 App，未改变 webhook 地址。
+
+| 任务 | 平台证据 | 实际结果 |
+| --- | --- | --- |
+| 1 | [Issue #58](https://github.com/xiaoland/braid-poc-test/issues/58#issuecomment-7883639278) | 手动同步已有指派。Mac 上的 Pi 以 App 身份回复 |
+| 2 | [PR #59 的首次实现](https://github.com/xiaoland/braid-poc-test/commit/abf1740e6675a50a3579aee6dabbf8f7d3a18bad) | 后台发现 GitHub 指派。WSL 检出原提交，写入 `BRAID_TS_VERIFIED`。回读仅一处预期文件修改，父提交匹配 |
+| 3 | [首次评审](https://github.com/xiaoland/braid-poc-test/pull/59#pullrequestreview-6429269968) | 排空 WSL 后无法领取。Surface 领取后连接中断，节点记录模型停止，回读无评审。60 秒租约到期后，WSL 以第二个租约接管。平台只出现一条 COMMENTED，绑定到任务 2 的提交。Surface 当时出现系统内存不足，无法证明是断线原因 |
+| 4 | [追问回复](https://github.com/xiaoland/braid-poc-test/issues/58#issuecomment-7883755234) | 新的受信 `@braid` 评论触发一轮 Pi 讨论。重复同步未重复回复 |
+| 5 | [同提交重请](https://github.com/xiaoland/braid-poc-test/pull/59#pullrequestreview-6429288029) | 撤回期间同步得到 0 项，重请得到新任务。首次评审混入了过程说明，改为只选最终答复后在同一提交复验通过 |
+| 6 | [第二次实现](https://github.com/xiaoland/braid-poc-test/commit/318556ad4026f091d35bd8970b20fcdb894d3dbe) | 改用 v2 的角色配置。新的授权评论触发 PR 修改，只追加 `round=2`，父提交为任务 2 的结果。随后同步没有新增任务 |
+
+重新按发布者及唯一标记查询，两条 Issue 回复与两条 PR 评审均命中原 URL。验收后关闭 Issue 和 PR，未合并，删除临时分支。回读确认临时 OpenAI 服务账户已移除，原密钥返回 HTTP 401。两台远端的验收目录已清理。
+
+## 本地回归与边界
+
+- 从 Git 暂存树导出干净目录，用官方 Node.js 26.15.1 和 pnpm 11.20.0 冻结锁文件安装。静态检查无警告。两端归档均通过校验。macOS 签名通过本机验证，动态链接只有系统库。单独解开 SDK 包，用外部消费者验证离线构建、差异和预算。
+- 共 31 项测试，覆盖 SDK 6 项与 CLI 25 项。含重放、双领竞争、撤销配置、过期回执、读写节点失联、写回结果未知、长讨论、授权发起人和跨角色权限。模拟断网与竞态回归不能证明任意故障下的远端恰好一次语义。
+- 使用隔离 Helium 检查真实打包管理台。网页排空 WSL，CLI 看到 drain 状态并恢复。命令行修改配置后，网页看到 v2 和六条有回执的任务。1272 与 390 像素宽的页面均无整体横向溢出。
+- 在验收数据库副本以关闭 GitHub 的服务重启，拒绝旧版本直接覆盖，用 v2 作为前提把 v1 内容恢复为 v3。再次启动验证角色、历史和六条回执。没有在生产库上执行迁移。
+- Linux x64 由 WSL 的官方 Node 26.15.1 把同一份 ESM 与 Web 资源制成 SEA，在 PATH 无 Node 环境运行，并核对归档 SHA-256。macOS arm64 使用 Vite+ 原生单文件构建。GitHub Actions 仅本地静态检查，未触发发布或公证。
+- 真实验收覆盖一个私有仓库、人类发起者和三个工作节点。团队、多仓库、独立 bot 发起、超长分页和丢失写回响应的边界主要依赖本地回归。首版为单控制端，节点属于同一信任域，未验证控制端高可用、非受信租户隔离或旧插件兼容。
+
+---
+
+以下是重写过程中各个独立切片的早期实验。各节限制只适用于相应实验。
+
 ## 为什么要重划边界
 
 基于本地提交 `937b6ea`，不包含主工作区未提交的改动。Rust 代码量约 5.1 万行，含测试。行数只能说明迁移规模。下面的耦合在逐文件翻译后仍然存在。
 
 | 观察 | 对重写的影响 |
 | --- | --- |
-| [context.rs](../../src/context.rs) 同时负责 GitHub 分页与漂移检查、和 Store 对账、上下文渲染。每轮在 [group/input.rs](../../src/group/input.rs) 加入完整上下文 | 将「有哪些事实」「哪些可见」「是否执行」分开。SDK 只处理已经规范化的事实 |
-| [webhook.rs](../../src/webhook.rs) 把 `review_requested` 归为通用 Wake。它和 [reconcile.rs](../../src/producer/reconcile.rs) 都可能把配置中的 agent 身份当作自己的回声 | 评审需要明确对象和权限。实时投递与补偿必须共用归因规则，区分自身写回与其他 agent 的请求 |
-| [config.rs](../../src/config.rs) 按仓库选第一个 Issue Profile，多个 PR Profile 由默认项消歧。[配置手册](../../docs/user-manual/profiles.md) 要求多仓库模式为 Profile 声明工作区 | 改为复用 agent 定义，仓库绑定显示实际目标和冲突，节点自行提供本机路径 |
-| [group/provider.rs](../../src/group/provider.rs) 在角色提示里写入 root 拆分、分派、整合和交付条件。[run](../../docs/user-manual/run.md) 依赖内建平台 | 新版一并移出这两项，旧数据继续通过旧版读取 |
-| [已有 Console](../../docs/user-manual/console.md) 同时承载平台对象编辑、OTLP 收集和运行控制 | 保留管理和诊断需求，单独评估内置存储及编辑功能是否仍需交付 |
+| [context.rs](https://github.com/xiaoland/braid/blob/937b6ea/src/context.rs) 同时负责 GitHub 分页与漂移检查、和 Store 对账、上下文渲染。每轮在 [group/input.rs](https://github.com/xiaoland/braid/blob/937b6ea/src/group/input.rs) 加入完整上下文 | 将「有哪些事实」「哪些可见」「是否执行」分开。SDK 只处理已经规范化的事实 |
+| [webhook.rs](https://github.com/xiaoland/braid/blob/937b6ea/src/webhook.rs) 把 `review_requested` 归为通用 Wake。它和 [reconcile.rs](https://github.com/xiaoland/braid/blob/937b6ea/src/producer/reconcile.rs) 都可能把配置中的 agent 身份当作自己的回声 | 评审需要明确对象和权限。实时投递与补偿必须共用归因规则，区分自身写回与其他 agent 的请求 |
+| [config.rs](https://github.com/xiaoland/braid/blob/937b6ea/src/config.rs) 按仓库选第一个 Issue Profile，多个 PR Profile 由默认项消歧。[配置手册](https://github.com/xiaoland/braid/blob/937b6ea/docs/user-manual/profiles.md) 要求多仓库模式为 Profile 声明工作区 | 改为复用 agent 定义，仓库绑定显示实际目标和冲突，节点自行提供本机路径 |
+| [group/provider.rs](https://github.com/xiaoland/braid/blob/937b6ea/src/group/provider.rs) 在角色提示里写入 root 拆分、分派、整合和交付条件。[run](https://github.com/xiaoland/braid/blob/937b6ea/docs/user-manual/run.md) 依赖内建平台 | 新版一并移出这两项，旧数据继续通过旧版读取 |
+| [已有 Console](https://github.com/xiaoland/braid/blob/937b6ea/docs/user-manual/console.md) 同时承载平台对象编辑、OTLP 收集和运行控制 | 保留管理和诊断需求，单独评估内置存储及编辑功能是否仍需交付 |
 
 ## 本地验证
 

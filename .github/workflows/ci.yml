@@ -1,86 +1,44 @@
 name: ci
-
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, develop]
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
 
 permissions:
   contents: read
 
 jobs:
-  rust:
-    name: ${{ matrix.name }}
+  verify:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: rust
-            os: macos-15
-            target: aarch64-apple-darwin
-          - name: linux
-            os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
+        os: [ubuntu-latest, macos-15]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
-          fetch-depth: 0
-      - name: Check active task count
-        run: test "$(git ls-files 'tasks/packet.md' 'tasks/**/packet.md' | wc -l)" -le 1
-      - name: Reject blanket lint overrides
-        run: |
-          if git grep -nE '^[[:space:]]*#!?\[(allow|expect)\([^)]*(warnings|clippy::(all|pedantic|restriction))([, )]|$)' -- '*.rs'; then
-            exit 1
-          fi
-      - name: Protect released migrations
-        run: |
-          release=$(git describe --tags --match 'v[0-9]*' --abbrev=0)
-          git diff --exit-code --no-renames --diff-filter=a "$release" HEAD -- migrations/ src/platform/schema.sql src/platform/migrations/
-      - run: rustup target add ${{ matrix.target }}
-      - uses: actions/setup-node@v4
+          ref: ${{ inputs.tag || github.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
         with:
-          node-version: 24.15.0
-      - run: node --test native/pi/tests/*.test.mjs
-      - run: cargo fmt --check
-      - run: cargo clippy --locked --all-targets -- -D warnings
-      - run: cargo test --locked --all-targets
-      - name: Keep private Rust modules out of integration test binaries
-        shell: bash
-        run: |
-          for test in tests/*.rs; do
-            name=$(basename "$test" .rs)
-            deps=(target/debug/deps/"$name"-*.d)
-            test -f "${deps[0]}"
-            if grep -E '(^|[ /])src/[^ :]+[.]rs:' "${deps[@]}"; then
-              echo "::error file=$test::Move private module tests into the braid unit target"
-              exit 1
-            fi
-          done
-      - name: Verify the installed Pi runtime and factory cleanup
-        if: matrix.name == 'linux'
+          node-version: 26.15.1
+      - run: npm install --global pnpm@11.20.0
+      - run: pnpm --dir packages install --ignore-scripts --frozen-lockfile
+      - run: pnpm --dir packages run check
+      - run: pnpm --dir packages run test
+      - run: scripts/package.sh
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-          BRAID_TEST_PI_INSTALL: ${{ runner.temp }}/pi-background
-          PI_OFFLINE: '1'
-        run: |
-          if git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null &&
-             git diff --quiet "$BASE_SHA" HEAD -- native/pi src/config.rs src/provider src/profile_materials.rs src/profile_materials src/agent_session.rs Cargo.toml Cargo.lock .github/workflows/ci.yml; then
-            echo 'Installed Pi inputs unchanged'
-            exit 0
-          fi
-          node native/pi/install.mjs "$BRAID_TEST_PI_INSTALL" --plugins background
-          "$BRAID_TEST_PI_INSTALL/bin/node" --test native/pi/acceptance/installed-runtime.test.mjs
-          cargo test --locked --bin braid profile_materials::tests::failed_home_binding_stops_the_installed_execution_before_returning -- --ignored --exact
-      - name: Verify conflicting Console edits in two browser pages
-        if: matrix.name == 'linux'
-        env:
-          CHROME_BIN: /usr/bin/google-chrome
-        run: |
-          npm ci --prefix tests/browser --ignore-scripts
-          node --test tests/browser/draft.test.mjs
-      - name: Verify OTLP internal diagnostics stay out of ordinary logs
-        if: matrix.name == 'linux'
-        run: >-
-          cargo test --locked --bin braid --features opentelemetry-otlp/internal-logs
-          telemetry::tests::telemetry_isolates_collector_rejection_bodies_from_ordinary_diagnostics -- --exact
+          BRAID_RELEASE_TAG: ${{ inputs.tag || 'dev' }}
+      - uses: actions/upload-artifact@v7
+        if: inputs.tag
+        with:
+          name: release-${{ matrix.os }}
+          path: |
+            dist/*.tar.gz
+            dist/*.tar.gz.sha256
+          if-no-files-found: error
