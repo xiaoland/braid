@@ -74,6 +74,118 @@ function fixture(event: Intent["event"] = "review_requested", publish = true) {
   return { queue, intent, db, config, platform, start, sync, claim, finish, job };
 }
 
+it("reports the stored task source independently of the bound operation", async () => {
+  for (const [event, source, mention] of [
+    ["issue_assigned", "assignment", null],
+    ["pull_request_assigned", "assignment", null],
+    ["issue_assigned", "assignment_follow_up", null],
+    ["review_requested", "review_request", null],
+    ["issue_assigned", "app_mention", "braid"],
+    ["pull_request_assigned", "app_mention", "braid"],
+    ["review_requested", "app_mention", "braid-review"],
+  ] as const) {
+    const { claim, config, db, finish, intent, start, sync } = fixture(event);
+    try {
+      if (mention) {
+        Object.assign(config.bindings[0]!, { target: "braid[bot]", mention });
+        Object.assign(intent, {
+          target: "braid[bot]",
+          targetId: "braid[bot]",
+          mention,
+          assignment: "",
+        });
+      }
+      if (source === "assignment") intent.eventId = intent.assignment;
+      expect(await sync()).toEqual({ added: 1 });
+      await finish((await claim())!);
+      config.bindings.length = 0;
+      expect(start().status().jobs).toEqual([
+        {
+          id: 1,
+          version: 1,
+          item: "demo/api#7",
+          event,
+          source,
+          actor: "alice",
+          target: intent.target,
+          mention,
+          commentLocation: source === "assignment_follow_up" ? "issue" : null,
+          head: "head",
+          agent: "one",
+          baseBranch: event === "issue_assigned" ? "main" : null,
+          pull: null,
+          state: "completed",
+          node: "first",
+          attempt: 1,
+          note: "",
+          result: "done",
+          url: "https://github.com/demo/api/pull/7",
+        },
+      ]);
+    } finally {
+      db.close();
+    }
+  }
+});
+
+it("reports where the follow-up comment was posted even when the Issue has a linked PR", async () => {
+  for (const [event, replyOnPull, commentLocation] of [
+    ["issue_assigned", undefined, "issue"],
+    ["issue_assigned", true, "pull_request"],
+    ["pull_request_assigned", undefined, "pull_request"],
+  ] as const) {
+    const { db, intent, queue, sync } = fixture(event);
+    try {
+      if (intent.development) {
+        intent.development.pull = { number: 18, id: "linked-pr" };
+        if (replyOnPull) intent.development.replyOnPull = replyOnPull;
+      }
+      await sync();
+      expect(queue.status().jobs).toMatchObject([
+        {
+          event,
+          source: "assignment_follow_up",
+          commentLocation,
+          pull: intent.development ? 18 : null,
+        },
+      ]);
+    } finally {
+      db.close();
+    }
+  }
+});
+
+it("keeps historical results visible when the job has incomplete source metadata", async () => {
+  for (const event of ["issue_assigned", "review_requested"] as const) {
+    const { db, sync, claim, finish, job, start } = fixture(event);
+    try {
+      await sync();
+      await finish((await claim())!);
+      db.exec("UPDATE jobs SET plan=json_set(plan,'$.intent.assignment','')");
+      expect(job().source).toBe("unknown");
+      db.exec(
+        "UPDATE jobs SET plan=json_remove(plan,'$.intent.actor','$.intent.assignment','$.intent.eventId')",
+      );
+      expect(start().status().jobs).toMatchObject([
+        {
+          item: "demo/api#7",
+          event,
+          source: "unknown",
+          actor: null,
+          target: "reviewer",
+          mention: null,
+          commentLocation: null,
+          state: "completed",
+          result: "done",
+          url: "https://github.com/demo/api/pull/7",
+        },
+      ]);
+    } finally {
+      db.close();
+    }
+  }
+});
+
 it("does not promote preview work to a real write across a restart or retry", async () => {
   for (const failed of [false, true]) {
     const { db, config, sync, claim, platform, queue, job, intent } = fixture(

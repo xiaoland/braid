@@ -327,6 +327,11 @@ interface Status {
     id: number;
     item: string;
     event: Binding["event"];
+    source: keyof typeof sources;
+    actor: string | null;
+    target: string | null;
+    mention: string | null;
+    commentLocation: keyof typeof commentLocations | null;
     agent: string;
     version: number;
     node: string | null;
@@ -339,6 +344,19 @@ interface Status {
     pull: number | null;
   }[];
 }
+const sources = {
+  assignment: "直接指派",
+  review_request: "原生评审请求",
+  app_mention: "GitHub App 点名",
+  assignment_follow_up: "指派后评论续办",
+  unknown: "来源未知",
+};
+const commentLocations = { issue: "Issue 评论", pull_request: "PR 评论" };
+const jobLabels = {
+  issue_assigned: "Issue 讨论",
+  pull_request_assigned: "PR 开发",
+  review_requested: "PR 评审",
+};
 const states: Record<string, string> = {
   queued: "排队中",
   running: "执行中",
@@ -426,7 +444,11 @@ async function refresh() {
           [
             j.baseBranch
               ? "Issue 开发 · " + (j.pull ? "PR #" + j.pull : j.baseBranch)
-              : labels[j.event],
+              : jobLabels[j.event],
+            (sources[j.source] ?? sources.unknown) + (j.mention ? " @" + j.mention : ""),
+            j.commentLocation && commentLocations[j.commentLocation],
+            j.actor && "发起人 @" + j.actor,
+            j.target && "目标 @" + j.target,
             j.agent,
             "v" + j.version,
             j.node,
@@ -450,7 +472,9 @@ async function refresh() {
       }),
     );
     if (!data.jobs.length)
-      el("jobs").append(row("暂无任务", "等待新的指派或评审请求，或手动同步已有工作项。"));
+      el("jobs").append(
+        row("暂无任务", "等待新的指派、评审请求或 App 点名，或手动同步已有工作项。"),
+      );
   } catch (error) {
     output("notice", report(error), true);
   }

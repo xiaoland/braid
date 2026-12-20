@@ -193,11 +193,33 @@ export function fleet(
         .prepare("SELECT *,seen>? AS online FROM workers ORDER BY name")
         .all(Date.now() - timeout),
       jobs: db
-        .prepare(`SELECT id,version,work_item AS item,json_extract(plan,'$.intent.event') AS event,
+        .prepare(`WITH job_sources AS (
+        SELECT *, CASE
+          WHEN json_extract(plan,'$.intent.mention') <> '' THEN 'app_mention'
+          -- Native reviews store their request ID in assignment.
+          WHEN json_extract(plan,'$.intent.event') = 'review_requested'
+            AND json_extract(plan,'$.intent.assignment') <> '' THEN 'review_request'
+          -- Native follow-ups retain the assignment ID and use the comment ID as eventId.
+          WHEN json_extract(plan,'$.intent.event') IN ('issue_assigned','pull_request_assigned')
+            AND json_extract(plan,'$.intent.assignment') <> ''
+            AND json_extract(plan,'$.intent.eventId') <> '' THEN
+            CASE WHEN json_extract(plan,'$.intent.eventId') = json_extract(plan,'$.intent.assignment')
+              THEN 'assignment' ELSE 'assignment_follow_up' END
+          ELSE 'unknown'
+        END AS source FROM jobs
+      )
+      SELECT id,version,work_item AS item,json_extract(plan,'$.intent.event') AS event,
+      json_extract(plan,'$.intent.actor') AS actor,json_extract(plan,'$.intent.target') AS target,
+      json_extract(plan,'$.intent.mention') AS mention,source,
+      CASE WHEN source = 'assignment_follow_up' THEN
+        CASE WHEN json_extract(plan,'$.intent.event') = 'pull_request_assigned'
+          OR json_type(plan,'$.intent.development.replyOnPull') = 'true'
+          THEN 'pull_request' ELSE 'issue' END
+      END AS commentLocation,
       json_extract(plan,'$.intent.head') AS head,json_extract(plan,'$.agent.name') AS agent,
       json_extract(plan,'$.intent.development.baseBranch') AS baseBranch,
       json_extract(plan,'$.intent.development.pull.number') AS pull,
-      state,node,attempt,note,url,result FROM jobs ORDER BY state IN ('queued','running','stopping','blocked','publishing','uncertain') DESC,id DESC LIMIT 100`)
+      state,node,attempt,note,url,result FROM job_sources ORDER BY state IN ('queued','running','stopping','blocked','publishing','uncertain') DESC,id DESC LIMIT 100`)
         .all(),
     };
   }

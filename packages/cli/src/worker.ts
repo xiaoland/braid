@@ -86,7 +86,7 @@ export async function generate(
     });
     await writeFile(
       join(home, "config.toml"),
-      'approval_policy = "never"\n[shell_environment_policy]\ninherit = "none"\ninclude_only = ["HOME", "PATH", "LANG", "TMPDIR"]\n',
+      'approval_policy = "never"\n[shell_environment_policy]\ninherit = "core"\ninclude_only = ["HOME", "PATH", "LANG", "TMPDIR"]\n',
     );
   } else if (key) env.OPENAI_API_KEY = key;
   const runtime = await runtimeFor(agent.runtime);

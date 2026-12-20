@@ -165,9 +165,11 @@ export BRAID_PI_OAR="$prefix/node_modules/@botiverse/oar"
 
 Web 的运行状态区域与下面的命令使用同一接口。点击「刷新状态」获取最新结果。状态显示所有节点和最多 100 条任务，优先显示未结束的任务。
 
+每条任务显示发起人、目标和来源。CLI 的 `source` 对应直接指派（`assignment`）、原生评审请求（`review_request`）、GitHub App 点名（`app_mention`）、指派后评论续办（`assignment_follow_up`）或来源未知（`unknown`）。App 点名同时显示实际使用的短名（`mention`）。指派后的续办会标明评论发在 Issue 或 PR，CLI 的 `commentLocation` 分别为 `issue` 或 `pull_request`，其他来源为 `null`。
+
 | 命令 | 效果 |
 | --- | --- |
-| `braid status` | 输出同步错误、节点状态、配置版本、尝试次数、回复和回执 |
+| `braid status` | 输出同步错误、节点状态、任务来源、配置版本、尝试次数、回复和回执 |
 | `braid drain local` / `braid enable local` | 停接新工作或恢复，不会杀掉当前执行 |
 | `braid stop 12` | 撤销待执行或运行中任务的发布资格。等待节点确认后结束 |
 | `braid retry 12` | 只重试 `failed` 任务，重试时重新检查有效性。部分成功的写回不允许重试 |

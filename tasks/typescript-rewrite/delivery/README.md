@@ -50,3 +50,14 @@ node "$BRAID_SOURCE/tasks/typescript-rewrite/delivery/replay.mjs"
 ```
 
 [回放脚本](replay.mjs)默认通过公共 Git 只读检出，不调模型。首次检出后可加 `--reuse`。在已隔离并配置好凭据及运行时的节点上，加 `--reuse --review` 付费调用 Codex，或加 `--reuse --review --pi` 调用 Pi。脚本只对 #136 调用模型，不发布结果。
+
+## 2026-12-20 · 普通 GitHub App 从点名开工
+
+实际需求是让管理员能区分点名、原生指派、评审请求和续办，并从任务记录看到发起人。将重写分支的代码冻结在私有验收仓库的独立基线 `c577180`。控制端使用安装的普通 GitHub App，节点在 Linux 隔离目录运行 Codex 0.179.0，通过 OAR 调用 gpt-6.2-sol high。以下工作项没有指派给开发者或 App。
+
+1. 创建 [Issue #66](https://github.com/xiaoland/braid-poc-test/issues/66) 后手动同步，新增 0 个任务。在主讨论新发 `@braid` 评论，节点调研和修改状态 API、Web、回归测试与手册，交付[草稿 PR #67](https://github.com/xiaoland/braid-poc-test/pull/67)，首个提交为 `2cfdf98`。
+2. 在 PR 主讨论点名 `@braid-review`，独立只读节点针对该提交发表了 [COMMENTED 评审](https://github.com/xiaoland/braid-poc-test/pull/67#pullrequestreview-6430610145)，指出缺少身份记录的历史评审会被误归类，以及续办评论所在的工作项不清楚。评审自身没有触发改稿。
+3. 新发 `@braid` 评论后，开发节点在同一 PR 交付 [第二个提交](https://github.com/xiaoland/braid-poc-test/commit/6b959838ea70faae499744b0aca2face139d9f9e)，父提交为 `2cfdf98`。复同步 Issue 与 PR 均新增 0 个任务。两次改动只涉及预期的四个文件。复核后将改动纳入 Braid。
+4. 首次节点没有得到 pnpm 路径。修复 Codex 子进程环境后，改稿节点能识别 Node 和 pnpm，受限网络下仍无法获取依赖。节点的局部检查不能替代独立构建环境中的完整测试。真实业务仓库接入时也需按项目准备 SDK、依赖和测试条件。
+
+这次只在独立验收仓库发布。结果证明普通 GitHub App 的点名开发、评审和续办路径，不能证明其他仓库已完成真实需求交付。
