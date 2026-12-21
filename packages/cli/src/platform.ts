@@ -3,7 +3,8 @@ import { sign } from "node:crypto";
 import { z } from "zod";
 import { buildContext } from "@braid/context";
 import { github, parse, readSnapshot, target } from "./github.ts";
-import { intents, type Intent, canWrite } from "./source.ts";
+import { intents, type Intent } from "./source.ts";
+import { canWrite } from "./profile.ts";
 import type { Configuration } from "./config.ts";
 
 export const fileChange = z

@@ -20,9 +20,6 @@ export type Intent = EventInput & {
   development?: Development;
   originIssue?: number;
 };
-export function canWrite(i: Pick<Intent, "event" | "development">) {
-  return i.event === "pull_request_assigned" || (i.event === "issue_assigned" && !!i.development);
-}
 export function identity(intent: Intent) {
   return JSON.stringify([
     intent.repositoryId,
