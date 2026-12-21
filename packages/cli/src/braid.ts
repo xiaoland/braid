@@ -17,7 +17,7 @@ const usage = `Braid · 从 GitHub Issue 开发功能，交付和评审 PR
   braid context owner/repo#123 [--json] [--max-bytes 524288]
   braid doctor
   braid serve --data <目录> [--port 7341] [--github [--publish]]
-  braid worker <节点名> --data <目录> [--runtime codex|pi] [--once] [--port 7341]
+  braid worker <节点名> --data <目录> [--runtime codex|pi] [--instructions <文件>] [--once] [--port 7341]
   braid status | sync owner/repo#123
   braid stop|check|release|retry|dismiss <任务号>
   braid drain|enable <节点名>
@@ -30,6 +30,7 @@ context  只读获取 Issue 或 PR 上下文。使用 GH_TOKEN、GITHUB_TOKEN �
 doctor   通过 OAR 探测本机 Codex 安装，不调用模型。
 serve    启动本机管理台。管理命令使用 BRAID_ADMIN_TOKEN。
 worker   从同一端口领取任务。仅需 BRAID_WORKER_TOKEN 和模型凭据。
+         --instructions 加载节点本地说明，仅用于该节点的会话。
 sync     核对已有指派或评审请求，可能触发执行。启用 --publish 才会写回。
 stop     停止任务。check 核对写回。release 在人工保全工作区后解除失联阻塞。
 retry    重试发布前失败的任务。dismiss 在人工核对后关闭结果未知的发布，不重发。
@@ -54,6 +55,7 @@ async function manage(command: string, args: string[]) {
       publish: { type: "boolean" },
       once: { type: "boolean" },
       runtime: { type: "string" },
+      instructions: { type: "string" },
     },
   });
   const [name] = positionals;
@@ -63,7 +65,7 @@ async function manage(command: string, args: string[]) {
   if (
     (command !== "serve" && (values.github || values.publish)) ||
     (values.publish && !values.github) ||
-    (command !== "worker" && (values.once || values.runtime))
+    (command !== "worker" && (values.once || values.runtime || values.instructions !== undefined))
   )
     throw new Error(usage);
   if (command !== "preview" && values.config !== undefined) throw new Error(usage);
@@ -76,7 +78,9 @@ async function manage(command: string, args: string[]) {
     const runtime = values.runtime ?? "codex";
     if (!values.data || !name || !workerToken || (runtime !== "codex" && runtime !== "pi"))
       throw new Error(usage);
-    return runWorker(base, workerToken, values.data, name, !!values.once, runtime);
+    const instructions =
+      values.instructions === undefined ? "" : readFileSync(values.instructions, "utf8").trim();
+    return runWorker(base, workerToken, values.data, name, !!values.once, runtime, instructions);
   }
   const token = process.env.BRAID_ADMIN_TOKEN;
   if (!token || !/^[!-~]{16,}$/.test(token))

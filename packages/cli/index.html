@@ -114,7 +114,7 @@
             <output id="result" role="status"></output>
           </aside>
         </div>
-        <h2 class="group">Agent 定义</h2>
+        <h2 class="group">Agent Profile</h2>
         <div id="agents" class="list"></div>
         <form class="editor" id="definition" autocomplete="off">
           <section>
@@ -129,6 +129,11 @@
               >
               <label>模型（可选）<input id="model" placeholder="运行时默认" /></label>
             </div>
+            <div class="pair">
+              <label>推理强度<select id="effort"></select></label>
+              <label>运行权限<select id="permissions"></select></label>
+            </div>
+            <small id="permission-note"></small>
           </section>
           <section>
             <label

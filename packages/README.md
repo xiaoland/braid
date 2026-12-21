@@ -28,7 +28,7 @@ export BRAID_ADMIN_TOKEN
 ./braid serve --data "$HOME/.braid-ts"
 ```
 
-打开 [本机管理台](http://127.0.0.1:7341)，输入同一令牌。服务只监听本机。首次使用时先在「Agent 定义」添加一个角色，然后在「仓库绑定」指定目标和允许发起的 GitHub 用户。新增第二个仓库时复用现有角色。修改角色会影响所有引用它的绑定。可以暂停单条绑定，也可以在保存前填写模拟发起人，检查请求会匹配谁。
+打开 [本机管理台](http://127.0.0.1:7341)，输入同一令牌。服务只监听本机。首次使用时先在「Agent Profile」添加一个角色，然后在「仓库绑定」指定目标和允许发起的 GitHub 用户。新增第二个仓库时复用现有角色。修改角色会影响所有引用它的绑定。可以暂停单条绑定，也可以在保存前填写模拟发起人，检查请求会匹配谁。
 
 另开终端，设置相同的环境变量。若需更换端口，服务与管理命令均传入 `--port`。Web 可导入和导出相同的 JSON 文件。
 
@@ -82,6 +82,33 @@ export BRAID_ADMIN_TOKEN
 ```
 
 服务在专用目录的 `braid-control.sqlite3` 中保存每次配置快照。角色说明和导出文件均为明文，不要填入密钥。管理 API 的 JSON 请求上限为 1 MiB。匹配预览接受 `issue_assigned`、`pull_request_assigned` 和 `review_requested`，只有评审请求可指定团队。模拟输入不证明真实身份或运行时可用性，匹配成功不会接收 webhook、启动会话或发布评审。
+
+## Agent Profile
+
+`agents` 中每个具名条目就是一份 Profile。仓库绑定通过 `agent` 引用它。可以在管理台编辑，也可以修改导出的 JSON 后用 `braid apply` 保存。例子中的开发角色允许联网安装依赖。
+
+```json
+{
+  "name": "developer",
+  "runtime": "codex",
+  "model": "gpt-6.2-sol",
+  "effort": "high",
+  "permissions": "workspace-write-network",
+  "instructions": "完成需求并实际运行相关测试，说明未验证的部分。"
+}
+```
+
+`effort` 可选 `low`、`medium`、`high`、`xhigh`，省略时使用 `high`。请选择模型支持的值。运行权限仅在 Issue 开发和 PR 修改时生效。Issue 讨论和 PR 评审始终只读。用 `braid preview` 查看具体绑定生效的权限。
+
+| 运行时 | `permissions` | 开发时的行为 |
+|---|---|---|
+| Codex、Pi | `read-only` | 只给出文字反馈，控制端拒收文件变更 |
+| Codex | `workspace-write`（默认） | 写入工作区，命令离线 |
+| Codex | `workspace-write-network` | 写入工作区，允许命令联网，包括依赖安装脚本 |
+| Pi | `edit-only` | 可编辑，禁用 Bash |
+| Pi | `all-tools`（默认） | 启用运行时的开发工具，网络边界由节点提供 |
+
+配置只能选择受支持的权限。不能在 Profile 中填密钥、任意启动参数或节点文件路径。联网开发会让仓库代码接触节点可达的服务，请在节点侧限制可达范围。升级时先更新所有 worker，再使用新权限。修改 Profile 会让使用旧配置且仍在排队或执行的任务失效。
 
 ## 从 Issue 开始开发
 
@@ -149,7 +176,19 @@ export BRAID_WORKER_TOKEN OPENAI_API_KEY
 
 一次性领取可加 `--once`。每个进程提供一个执行槽位，使用不同的节点名。控制端只监听回环地址。远端节点可通过 SSH 转发同一端口，例如在节点运行 `ssh -NT -L 127.0.0.1:7341:127.0.0.1:7341 controller`。服务、CLI 和节点均支持 `--port`。
 
-Pi 节点需要本机 Node、Pi CLI 和 OAR 的 Pi 适配器。以下组合已实际调用模型，Pi 的模型名使用 `openai/gpt-6.2-sol`。Codex 的模型名使用 `gpt-6.2-sol`。建议明确指定模型，留空会使用运行时默认值。当前推理强度为 high。
+### 节点本地说明
+
+在 worker 启动时用 `--instructions` 读取一份本地文本。修改后重启该进程。内容随每次会话发送给模型，不进入控制端的配置、导出或调度。只写使用说明，不要放令牌和私钥。
+
+```sh
+./braid worker local --data "$HOME/.braid-worker" --instructions /etc/braid/worker.md
+```
+
+例如，Linux 节点可以在本地运行跨平台测试，在需要 Apple SDK 时通过节点维护的构建命令验证。将命令放进 worker 的 `PATH`，或者在说明中写明如何使用 `ssh -F /etc/braid/ssh_config build-mac`。使用远端之前需要节点确实拥有相应访问权，且本轮允许运行联网命令。为构建入口限定目标和权限。Braid 为每轮使用独立的 HOME，不会复制宿主机的 SSH 凭据。控制端不按操作系统、工具链或 SSH 目标筛选任务。
+
+### Pi 运行时
+
+Pi 节点需要本机 Node、Pi CLI 和 OAR 的 Pi 适配器。以下组合已实际调用模型，Pi 的模型名使用 `openai/gpt-6.2-sol`。Codex 的模型名使用 `gpt-6.2-sol`。建议明确指定模型，留空会使用运行时默认值。推理强度取自该角色的 Profile。
 
 ```sh
 prefix="$HOME/.braid-pi"
@@ -159,7 +198,7 @@ export BRAID_PI_OAR="$prefix/node_modules/@botiverse/oar"
 ./braid worker pi-one --runtime pi --data "$HOME/.braid-pi-work"
 ```
 
-每轮使用独立的会话目录与检出目录。服务不把 GitHub 写入凭据交给模型。Codex 使用只读或工作区写入模式。Pi 禁止信任项目配置，在讨论和评审时限制工具。运行时的权限选项不能代替主机隔离。处理不受信内容时，请在专用虚拟机或容器内运行节点，限制网络、可挂载目录和模型密钥权限。不要与服务共用高权限账户。正常结束会清理会话目录。强制终止后应检查遗留的 `session-*` 目录和模型凭据。
+每轮使用独立的会话目录与检出目录。服务不把 GitHub 写入凭据交给模型。Codex 使用只读或工作区写入模式，模型密钥通过运行时环境提供，不写入会话文件或命令的环境变量。Pi 禁止信任项目配置，在讨论和评审时限制工具。运行时的权限选项不能代替主机隔离。处理不受信内容时，请在专用虚拟机或容器内运行节点，限制网络、可挂载目录和模型密钥权限。不要与服务共用高权限账户。正常结束会清理会话目录。强制终止后应检查遗留的 `session-*` 目录和模型凭据。
 
 ## 管理任务
 

@@ -2,8 +2,9 @@ import type { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 import { target } from "./github.ts";
 import { z } from "zod";
-import { resolveEvent, type Configuration, type Agent } from "./config.ts";
-import { canWrite, identity, type Intent } from "./source.ts";
+import { resolveEvent, type Configuration, type AgentProfile } from "./config.ts";
+import { effectivePermissions } from "./profile.ts";
+import { identity, type Intent } from "./source.ts";
 import {
   GitHubRejected,
   IssuePublishError,
@@ -33,7 +34,7 @@ export const operation = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("sync"), item: z.string() }),
 ]);
 type WorkerRequest = z.infer<typeof workerRequest>;
-type Plan = { intent: Intent; agent: Agent };
+type Plan = { intent: Intent; agent: AgentProfile };
 export type Work = Plan & Material & { id: number; lease: string };
 type Job = {
   id: number;
@@ -142,7 +143,7 @@ export function fleet(
           JSON.stringify(p),
           config.version,
           i.repository + "#" + i.number,
-          Number(canWrite(i)),
+          Number(effectivePermissions(p.agent, i) !== "read-only"),
           p.agent.runtime,
           Number(publish),
         );

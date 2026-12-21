@@ -160,3 +160,36 @@ it("separates administrator and node credentials, including when claiming work",
     workers: [{ name: "one" }],
   });
 });
+
+it("versions the named profile and previews effective permissions for each binding", async ({
+  onTestFinished,
+}) => {
+  const { api, close } = await start();
+  onTestFinished(close);
+  const old = await api.apply(initial);
+  const developer = { ...agent, permissions: "workspace-write-network", effort: "medium" };
+  const develop = { ...binding, target: "bot", event: "issue_assigned", development: {} };
+  const next = await api.apply({ ...old, agents: [developer], bindings: [binding, develop] });
+  expect((await api.read()).agents[0]).toMatchObject(developer);
+  expect(await api.read(old.version)).toEqual(old);
+  expect(await api.preview(next, event)).toMatchObject({
+    permissions: "read-only",
+    effort: "medium",
+  });
+  expect(
+    await api.preview(next, { ...event, event: develop.event, target: develop.target }),
+  ).toMatchObject({
+    permissions: "workspace-write-network",
+    effort: "medium",
+  });
+  for (const invalid of [
+    { ...developer, runtime: "pi" },
+    { ...developer, permissions: "all-tools" },
+    { ...developer, permissions: "danger-full-access" },
+    { ...developer, effort: "typo" },
+    { ...developer, sshConfig: "/home/other/.ssh/config" },
+  ]) {
+    await expect(api.apply({ ...next, agents: [invalid] })).rejects.toThrow();
+  }
+  expect(await api.read()).toEqual(next);
+});
