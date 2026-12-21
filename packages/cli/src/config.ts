@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { efforts, permissions, effectivePermissions } from "./profile.ts";
 
 const name = z.string().regex(/^[a-zA-Z0-9][\w.-]{0,63}$/, "请使用字母或数字开头的 agent 名称");
 const login = z
@@ -18,12 +19,19 @@ const route = z.strictObject({
     .regex(/^[\w-]+(?:\/[\w.-]+|\[bot\])?$/, "请填写用户名或组织/团队，不含 @")
     .toLowerCase(),
 });
-const agent = z.strictObject({
-  name,
-  runtime: z.enum(["codex", "pi"]),
-  model: z.string().trim().max(128).default(""),
-  instructions: z.string().trim().min(1, "请填写角色说明").max(32768),
-});
+const agentProfile = z
+  .strictObject({
+    name,
+    runtime: z.enum(["codex", "pi"]),
+    model: z.string().trim().max(128).default(""),
+    instructions: z.string().trim().min(1, "请填写角色说明").max(32768),
+    effort: z.enum(efforts).optional(),
+    permissions: z.enum([...permissions.codex, ...permissions.pi]).optional(),
+  })
+  .refine((a) => !a.permissions || permissions[a.runtime].some((mode) => mode === a.permissions), {
+    message: "运行权限不适用于这个运行时。",
+    path: ["permissions"],
+  });
 const binding = route.extend({
   agent: name,
   mention: z
@@ -56,7 +64,7 @@ const binding = route.extend({
 });
 export const event = route.extend({ actor: login });
 export type EventInput = z.infer<typeof event>;
-export type Agent = z.infer<typeof agent>;
+export type AgentProfile = z.infer<typeof agentProfile>;
 export type Binding = z.infer<typeof binding>;
 
 function key(r: z.infer<typeof route>) {
@@ -65,7 +73,7 @@ function key(r: z.infer<typeof route>) {
 export const configuration = z
   .strictObject({
     version: z.int().nonnegative(),
-    agents: z.array(agent),
+    agents: z.array(agentProfile),
     bindings: z.array(binding),
   })
   .superRefine(({ agents, bindings }, ctx) => {
@@ -125,6 +133,8 @@ export function resolveEvent(config: Configuration, input: EventInput) {
     agent: agent.name,
     runtime: agent.runtime,
     model: agent.model,
+    effort: agent.effort ?? "high",
+    permissions: effectivePermissions(agent, binding),
     ...(binding.mention ? { mention: binding.mention } : {}),
     ...(binding.development ? { development: binding.development } : {}),
   } as const;

@@ -573,3 +573,27 @@ it("fences issue development as a writer and revokes grants when the configured 
   expect(job().state).toBe("blocked");
   db.close();
 });
+
+it("revokes a running lease when the profile loses network access", async () => {
+  const { config, claim, sync, queue, finish, db, platform } = fixture("issue_assigned");
+  config.agents[0]!.permissions = "workspace-write-network";
+  await sync();
+  const active = (await claim())!;
+  expect(active.agent.permissions).toBe("workspace-write-network");
+  config.agents[0]!.permissions = "workspace-write";
+  queue.configure();
+  expect(await finish(active)).toBe(false);
+  expect(platform.publish).not.toHaveBeenCalled();
+  db.close();
+});
+
+it("rejects worker file changes for a read-only profile on a development binding", async () => {
+  const { config, claim, sync, finish, db, platform, job } = fixture("issue_assigned");
+  config.agents[0]!.permissions = "read-only";
+  await sync();
+  const active = (await claim())!;
+  expect(await finish(active, [{ kind: "delete", path: "example.ts" }])).toBe(false);
+  expect(job().state).toBe("failed");
+  expect(platform.publish).not.toHaveBeenCalled();
+  db.close();
+});

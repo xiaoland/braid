@@ -1,4 +1,5 @@
-import type { Agent, Binding, Configuration, EventInput } from "../src/config.ts";
+import { efforts, permissions, defaultMode, type Permission } from "../src/profile.ts";
+import type { AgentProfile, Binding, Configuration, EventInput } from "../src/config.ts";
 import { controlClient } from "../src/client.ts";
 
 const el = (id: string) => document.getElementById(id)!;
@@ -12,7 +13,7 @@ const output = (id: string, message: string, error = false) => {
 let client: ReturnType<typeof controlClient>;
 let state: Configuration;
 let editing: Binding | undefined;
-let editingAgent: Agent | undefined;
+let editingAgent: AgentProfile | undefined;
 let pending = false;
 let revision = 0;
 const labels = {
@@ -87,8 +88,37 @@ function resetBinding() {
   el("binding-title").textContent = "新增绑定";
   invalidate();
 }
+const permissionLabel: Record<Permission, string> = {
+  "read-only": "只读",
+  "workspace-write": "工作区写入",
+  "workspace-write-network": "工作区写入并联网",
+  "edit-only": "编辑文件，禁用 Bash",
+  "all-tools": "全部工具",
+};
+field("effort").replaceChildren(...efforts.map((e) => new Option(e, e, e === "high")));
+function permissionNote() {
+  const note =
+    value("runtime") === "pi"
+      ? "Pi 仅限制工具，网络由节点控制。"
+      : value("permissions") === "workspace-write-network"
+        ? "开发时允许命令联网，依赖脚本也能访问网络。"
+        : "命令默认离线。";
+  el("permission-note").textContent = note + "评审和 Issue 讨论始终只读。";
+}
+function selectPermissions(mode?: Permission) {
+  const runtime = value("runtime") as AgentProfile["runtime"];
+  field("permissions").replaceChildren(
+    ...permissions[runtime].map((p) => new Option(permissionLabel[p], p)),
+  );
+  field("permissions").value = mode ?? defaultMode[runtime];
+  permissionNote();
+}
+field("runtime").onchange = () => selectPermissions("read-only");
+field("permissions").onchange = permissionNote;
 function resetAgent() {
   form("definition").reset();
+  field("effort").value = "high";
+  selectPermissions();
   editingAgent = undefined;
   field("name").disabled = false;
   el("agent-title").textContent = "新增 agent";
@@ -105,10 +135,12 @@ function editBinding(b: Binding) {
   field("repository").focus();
   invalidate();
 }
-function editAgent(agent: Agent) {
+function editAgent(agent: AgentProfile) {
   editingAgent = agent;
   for (const key of ["name", "runtime", "model", "instructions"] as const)
     field(key).value = agent[key];
+  field("effort").value = agent.effort ?? "high";
+  selectPermissions(agent.permissions);
   field("name").disabled = true;
   el("agent-title").textContent = "修改 " + agent.name;
   field("instructions").focus();
@@ -173,7 +205,13 @@ function render() {
       const count = state.bindings.filter((b) => b.agent === a.name).length;
       return row(
         a.name,
-        a.runtime + " · " + (a.model || "运行时默认模型") + " · " + count + " 条绑定",
+        [
+          a.runtime,
+          a.model || "运行时默认模型",
+          a.effort ?? "high",
+          permissionLabel[a.permissions ?? defaultMode[a.runtime]],
+          count + " 条绑定",
+        ].join(" · "),
         action("编辑", () => editAgent(a)),
         action("删除", () =>
           remove(" agent " + a.name, {
@@ -232,11 +270,13 @@ form("binding").onsubmit = async (e) => {
 };
 form("definition").onsubmit = async (e) => {
   e.preventDefault();
-  const agent: Agent = {
+  const agent: AgentProfile = {
     name: value("name"),
-    runtime: value("runtime") as Agent["runtime"],
+    runtime: value("runtime") as AgentProfile["runtime"],
     model: value("model"),
     instructions: value("instructions"),
+    effort: value("effort") as AgentProfile["effort"],
+    permissions: value("permissions") as Permission,
   };
   const agents = editingAgent
     ? state.agents.map((a) => (a === editingAgent ? agent : a))
@@ -265,7 +305,11 @@ el("preview").onclick = async () => {
           result.runtime +
           " · " +
           (result.model || "运行时默认模型") +
-          (result.development
+          " · " +
+          result.effort +
+          " · " +
+          permissionLabel[result.permissions] +
+          (result.development && result.permissions !== "read-only"
             ? " · 允许从 " + (result.development.base || "默认分支") + " 开发并创建 PR"
             : ""),
       );
